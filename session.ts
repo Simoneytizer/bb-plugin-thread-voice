@@ -5,7 +5,7 @@
 import type { BrowserToServer, Confirmation, ServerToBrowser } from "./server";
 import { BARGE_IN_CHUNKS, BARGE_IN_RMS, Player, startMic } from "./audio";
 
-const PLUGIN_ID = "voice-mode";
+const PLUGIN_ID = "thread-voice";
 const BARGE_IN_QUIET_CHUNKS = 2;
 /** How long an error stays up before it clears itself. */
 export const ERROR_DISMISS_MS = 6000;
@@ -148,7 +148,7 @@ export class VoiceSession {
     } catch {
       if (this.owner === run) {
         this.owner = 0;
-        this.set({ ...OFF, phase: "error", caption: "Could not start Voice Mode. Try again." });
+        this.set({ ...OFF, phase: "error", caption: "Could not start Thread Voice. Try again." });
         this.errorTimer = setTimeout(() => this.dismissError(), ERROR_DISMISS_MS);
       }
       return;
@@ -332,7 +332,7 @@ export class VoiceSession {
     ws.onerror = () => {
       if (ended) return;
       errorFallback ??= setTimeout(() => {
-        this.set({ caption: readyReceived ? "Voice connection lost" : "Could not reach the Voice Mode backend" });
+        this.set({ caption: readyReceived ? "Voice connection lost" : "Could not reach the Thread Voice backend" });
         void cleanup("error").catch(() => {});
       }, 100);
     };
@@ -343,7 +343,7 @@ export class VoiceSession {
         const detail = event?.code && event.code !== 1000
           ? ` (code ${event.code}${reason ? ": " + reason : ""})`
           : reason ? ` (${reason})` : "";
-        const summary = readyReceived ? "Voice connection lost" : "Could not reach the Voice Mode backend";
+        const summary = readyReceived ? "Voice connection lost" : "Could not reach the Thread Voice backend";
         this.set({ caption: summary + detail });
         void cleanup("error").catch(() => {});
         return;

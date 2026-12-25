@@ -62,11 +62,11 @@ function Command({ command }: { command: string }) {
   };
 
   return (
-    <div className="vm-settings-command">
-      <code className="vm-settings-command__text">{command}</code>
+    <div className="tv-settings-command">
+      <code className="tv-settings-command__text">{command}</code>
       <button
         type="button"
-        className="vm-settings-btn vm-settings-btn--small"
+        className="tv-settings-btn tv-settings-btn--small"
         aria-label={`Copy command: ${command}`}
         onClick={() => void copy()}
       >
@@ -79,25 +79,25 @@ function Command({ command }: { command: string }) {
 /** Each known connection plugin: what it does, how to install it, where its docs are. */
 export function ConnectionPluginList({ id }: { id?: string }) {
   return (
-    <div id={id} className="vm-settings-plugins">
+    <div id={id} className="tv-settings-plugins">
       {PLUGINS.map((plugin) => (
-        <div key={plugin.name} className="vm-settings-plugin">
-          <div className="vm-settings-plugin__head">
-            <span className="vm-settings-label">{plugin.name}</span>
-            {plugin.note ? <span className="vm-settings-plugin__note">{plugin.note}</span> : null}
+        <div key={plugin.name} className="tv-settings-plugin">
+          <div className="tv-settings-plugin__head">
+            <span className="tv-settings-label">{plugin.name}</span>
+            {plugin.note ? <span className="tv-settings-plugin__note">{plugin.note}</span> : null}
           </div>
-          <p className="vm-settings-desc">{plugin.summary}</p>
+          <p className="tv-settings-desc">{plugin.summary}</p>
           {plugin.commands.map((command) => (
             <Command key={command} command={command} />
           ))}
-          {plugin.commandsNote ? <p className="vm-settings-note">{plugin.commandsNote}</p> : null}
-          <p className="vm-settings-desc">
+          {plugin.commandsNote ? <p className="tv-settings-note">{plugin.commandsNote}</p> : null}
+          <p className="tv-settings-desc">
             Docs:{" "}
-            <a href={plugin.docsUrl} target="_blank" rel="noopener noreferrer" className="vm-settings-link">
+            <a href={plugin.docsUrl} target="_blank" rel="noopener noreferrer" className="tv-settings-link">
               {plugin.docsLabel}
             </a>
           </p>
-          {plugin.caveat ? <p className="vm-settings-note">{plugin.caveat}</p> : null}
+          {plugin.caveat ? <p className="tv-settings-note">{plugin.caveat}</p> : null}
         </div>
       ))}
     </div>

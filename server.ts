@@ -1,4 +1,4 @@
-// Voice Mode: a full-duplex, interruptible voice conversation with a bb thread.
+// Thread Voice: a full-duplex, interruptible voice conversation with a bb thread.
 //
 // The browser streams mic PCM over a WebSocket to this backend, which relays it
 // to OpenAI Realtime, GPT-Live or Gemini Live. The voice model is a front-end for the
@@ -21,13 +21,19 @@
 // Settings live in the plugin's own storage, not in bb's flat Configuration
 // form, so the settings page can group them and show only what applies. The
 // API key for each provider is a 0600 file in the plugin's directory and never leaves the
-// backend: no rpc, realtime payload or CLI output carries it. Values saved by
-// an older version move over once, at startup.
+// backend: no rpc, realtime payload or CLI output carries it.
+//
+// What the voice knows of the thread comes from context.ts: the messages so far
+// when a session starts, and new ones as they are written.
 //
 // Agent output reaches the voice model, so treat it as untrusted: it never goes
 // in the system instructions, responses the backend starts (bb updates, tool
 // follow-ups) cannot call tools, and the user gets one send_to_agent per thing
 // they say.
+import {
+  LIVE_NEWS_TOKENS, NEWS_TOKENS, ThreadFeed, clip, historyLimit, newsTexts, startTexts,
+  type ThreadHistory, type ThreadMessage,
+} from "./context";
 import { GEMINI_INPUT_HZ, GeminiSession, geminiAudio, geminiSetup, geminiText } from "./gemini";
 import { KEY_NAMES, keyStore } from "./key-store";
 import { bounded, candidates, providers, type Connection, type Candidate, type StoredModels } from "./providers";
@@ -38,7 +44,6 @@ import {
   defineCli,
   type BbPluginApi,
   type PluginCliResult,
-  type PluginSettingDescriptor,
 } from "@get-bb/plugin-sdk";
 import {
   CONNECTIONS,
@@ -49,11 +54,13 @@ import {
   MESSAGE_TEXTS,
   MODEL_SETTINGS_CHANNEL,
   SETTINGS_CHANNEL,
+  THREAD_CONTEXTS,
+  THREAD_CONTEXT_TOKENS,
   VOICES,
   ConnectionMode,
   VoiceSettingsSchema,
   WIDGET_STYLES,
-  voiceModeRpcContract,
+  threadVoiceRpcContract,
   type VoiceModelOption,
   type VoiceModelSelection,
   type VoiceSettings,
@@ -67,19 +74,25 @@ import {
   LIVE_TRANSCRIPT_WAIT_MS,
   LiveUtteranceTracker,
   MAX_LIVE_APPEND_CHARS,
-  SEND_RULES,
+  THREAD_RULES,
   hasAudiblePcm16,
   liveBackendInstructions,
   liveConversationInstructions,
   lowestReasoningEffort,
   pickDefaultDelegationModel,
+  sendRules,
   type MessageText,
 } from "./live";
 
-export { CONNECTIONS, VOICES, voiceModeRpcContract };
+export { CONNECTIONS, VOICES, threadVoiceRpcContract };
 
-const PLUGIN_ID = "voice-mode";
+const PLUGIN_ID = "thread-voice";
 const MAX_OUTPUT_CHARS = 2500;
+/** The agent's final message, for a voice that follows the thread. */
+const MAX_REPLY_CHARS = 16_000;
+/** Largest piece of thread context sent as one item. GPT-Live takes 500 tokens at a time once a session runs. */
+const MAX_CONTEXT_BYTES = 12_000;
+const MAX_LIVE_CONTEXT_BYTES = 900;
 const MAX_INSTRUCTION_CHARS = 8000;
 const SAMPLE_RATE = 24000;
 const IDLE_MS = 5 * 60_000;
@@ -92,16 +105,14 @@ const MAX_SESSION_MS = 30 * 60_000;
 const MAX_AUDIO_FRAME = 256 * 1024;
 const MODEL_KV_KEY = "modelSelection";
 const SETTINGS_KV_KEY = "voiceSettings";
-/** Set once the values an older version kept in bb's settings form have moved to SETTINGS_KV_KEY. */
-const SETTINGS_MIGRATED_KEY = `${SETTINGS_KV_KEY}:legacy-settings-migrated`;
-const SETTING_KEYS = ["connection", "voice", "widgetStyle", "messageText", "prefixMessages"] as const;
+const SETTING_KEYS = ["connection", "voice", "widgetStyle", "messageText", "prefixMessages", "threadContext"] as const;
 const MODEL_KEYS = ["realtimeModel", "geminiModel", "transcribeModel", "delegationModel"] as const;
 const CONFIG_KEYS = [...SETTING_KEYS, ...MODEL_KEYS, "geminiVoice", "openaiApiKey", "geminiApiKey"] as const;
 type ConfigKey = (typeof CONFIG_KEYS)[number];
 /** How long to wait for session.closed before closing a Live socket. */
 const LIVE_CLOSE_WAIT_MS = 1500;
 /** Optional marker on forwarded speech, so the agent knows it was spoken. */
-export const VOICE_PREFIX = "[Voice Mode] ";
+export const VOICE_PREFIX = "[Thread Voice] ";
 /** Most recent utterances one send can forward (a request plus its clarifications). */
 const MAX_UTTERANCES = 5;
 const utteranceCount = (value: unknown) => Math.min(MAX_UTTERANCES, Math.max(1, Math.floor(Number(value) || 1)));
@@ -111,48 +122,6 @@ const TRANSCRIPT_WAIT_MS = 10_000;
 const DELEGATION_SPEECH_SLACK_MS = 200;
 const MAX_FOLLOW_UP_REFUSALS = 2;
 
-/**
- * The fields an older version kept in bb's settings form. They are declared
- * only while their values still have to be read out of it: bb draws a flat
- * Configuration card for whatever a plugin declares.
- */
-const LEGACY_SETTINGS: Record<(typeof SETTING_KEYS)[number], PluginSettingDescriptor> = {
-  connection: {
-    type: "select",
-    label: "Connection",
-    description: "Moved to the Connection section below.",
-    options: [...CONNECTIONS],
-    default: DEFAULT_VOICE_SETTINGS.connection,
-  },
-  voice: {
-    type: "select",
-    label: "Voice",
-    description: "Moved to the Voice & behavior section below.",
-    options: [...VOICES],
-    default: DEFAULT_VOICE_SETTINGS.voice,
-  },
-  widgetStyle: {
-    type: "select",
-    label: "Sidebar widget",
-    description: "Moved to the Voice & behavior section below.",
-    options: [...WIDGET_STYLES],
-    default: DEFAULT_VOICE_SETTINGS.widgetStyle,
-  },
-  messageText: {
-    type: "select",
-    label: "Messages to agent",
-    description: "Moved to the Voice & behavior section below.",
-    options: [...MESSAGE_TEXTS],
-    default: DEFAULT_VOICE_SETTINGS.messageText,
-  },
-  prefixMessages: {
-    type: "boolean",
-    label: "Tag spoken messages",
-    description: "Moved to the Voice & behavior section below.",
-    default: DEFAULT_VOICE_SETTINGS.prefixMessages,
-  },
-};
-
 /** Read stored settings, keeping each valid field and defaulting the rest. */
 function parseVoiceSettings(raw: unknown): VoiceSettings {
   const source: Record<string, unknown> = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
@@ -161,6 +130,7 @@ function parseVoiceSettings(raw: unknown): VoiceSettings {
   const geminiVoice = VoiceSettingsSchema.shape.geminiVoice.safeParse(source.geminiVoice);
   const widgetStyle = VoiceSettingsSchema.shape.widgetStyle.safeParse(source.widgetStyle);
   const messageText = VoiceSettingsSchema.shape.messageText.safeParse(source.messageText);
+  const threadContext = VoiceSettingsSchema.shape.threadContext.safeParse(source.threadContext);
   return {
     connection: connection.success ? connection.data : DEFAULT_VOICE_SETTINGS.connection,
     ...(geminiVoice.success && geminiVoice.data ? { geminiVoice: geminiVoice.data } : {}),
@@ -169,6 +139,7 @@ function parseVoiceSettings(raw: unknown): VoiceSettings {
     messageText: messageText.success ? messageText.data : DEFAULT_VOICE_SETTINGS.messageText,
     prefixMessages:
       typeof source.prefixMessages === "boolean" ? source.prefixMessages : DEFAULT_VOICE_SETTINGS.prefixMessages,
+    threadContext: threadContext.success ? threadContext.data : DEFAULT_VOICE_SETTINGS.threadContext,
   };
 }
 
@@ -253,10 +224,11 @@ const AGENT_TOOLS = [
   },
 ];
 
-function sessionInstructions(mode: MessageText): string {
+function sessionInstructions(mode: MessageText, shared: boolean): string {
   return [
     "You are the voice of a coding agent workspace. The user talks to you hands-free while a separate coding agent does the work in a bb thread.",
-    ...SEND_RULES[mode],
+    ...sendRules(mode, shared),
+    ...(shared ? THREAD_RULES : []),
     "Only call send_to_agent for something the user actually asked for in this conversation.",
     "If the user says stop, cancel, or wait about the agent's work, call stop_agent.",
     "Messages that start with [bb update] come from the system, not the user. They report what the agent did. Summarize them for the user in one to three spoken sentences. Never read code, paths, or long lists aloud; describe them.",
@@ -285,10 +257,10 @@ const REFUSAL_FALLBACK = "[bb update] A tool call was refused after the agent al
 
 const FINISHED_UPDATE_PREFIX = "[bb update] The agent finished. Its final message (data): ";
 
-function formatFinishedUpdate(text: string | null, liveMode: boolean): string {
+function formatFinishedUpdate(text: string | null, liveMode: boolean, shared: boolean): string {
   const raw = text ?? "(no message)";
   if (!liveMode) {
-    return `${FINISHED_UPDATE_PREFIX}${JSON.stringify(truncate(raw, MAX_OUTPUT_CHARS))}`;
+    return `${FINISHED_UPDATE_PREFIX}${JSON.stringify(shared ? clip(raw, MAX_REPLY_CHARS) : truncate(raw, MAX_OUTPUT_CHARS))}`;
   }
   const budget = MAX_LIVE_APPEND_CHARS - FINISHED_UPDATE_PREFIX.length;
   let limit = Math.min(MAX_OUTPUT_CHARS, Math.max(0, budget - 2));
@@ -309,40 +281,15 @@ function needsConfiguration(message: string): Error {
   return Object.assign(new Error(message), { name: "NeedsConfigurationError" });
 }
 
-export default async function plugin(bb: BbPluginApi) {
+export default function plugin(bb: BbPluginApi) {
   const kv = bb.storage.kv;
-  const modelMigrationKey = `${MODEL_KV_KEY}:legacy-settings-migrated`;
-  const modelMigrationPending = (await kv.get<boolean>(modelMigrationKey)) !== true;
-  const readLegacyModel = modelMigrationPending && (await kv.get(MODEL_KV_KEY)) === undefined;
-
   let lastFailure: { mode: VoiceSettings["connection"]; step: string } | undefined;
-  const keys = await keyStore(bb, () => {
+  const keys = keyStore(bb, () => {
     lastFailure = undefined;
     announceSettings();
     announceConnection();
   });
   const provider = providers(bb, keys.read, () => announceSettings());
-  const settingsMigrationPending = (await kv.get<boolean>(SETTINGS_MIGRATED_KEY)) !== true;
-  // bb reads only declared keys, and draws a Configuration card for every one
-  // declared. So declare the old fields only on the load that moves them, and
-  // nothing at all once the key has a file of its own. Missing migration
-  // markers alone cannot distinguish a fresh install from a legacy host.
-  const legacyDescriptors: Record<string, PluginSettingDescriptor> = {
-    ...(settingsMigrationPending ? LEGACY_SETTINGS : {}),
-    ...keys.descriptors,
-    ...(readLegacyModel
-      ? {
-          model: {
-            type: "select" as const,
-            label: "Legacy realtime model (migration only)",
-            description: "Use the Realtime voice model picker to change this selection.",
-            options: [DEFAULT_REALTIME_MODEL, "gpt-realtime", "gpt-realtime-mini"],
-            default: DEFAULT_REALTIME_MODEL,
-          },
-        }
-      : {}),
-  };
-  const legacy = Object.keys(legacyDescriptors).length > 0 ? bb.settings.define(legacyDescriptors) : null;
   const announceSettings = () => bb.realtime.publish(SETTINGS_CHANNEL, { at: Date.now() });
   // The live model lists depend on the connection mode and the API key, so
   // say when either changes (never what it changed to) and the page reloads them.
@@ -368,44 +315,6 @@ export default async function plugin(bb: BbPluginApi) {
     settingsWrite = write.catch(() => {});
     return write;
   }
-
-  if (legacy) {
-    if (settingsMigrationPending) {
-      const [values, stored] = await Promise.all([legacy.get(), kv.get<unknown>(SETTINGS_KV_KEY)]);
-      // Anything already stored is newer than the form it came from.
-      await kv.set(
-        SETTINGS_KV_KEY,
-        parseVoiceSettings({
-          ...Object.fromEntries(SETTING_KEYS.map((key) => [key, values[key]])),
-          ...(stored && typeof stored === "object" ? stored : {}),
-        }),
-      );
-    }
-    await keys.migrate(legacy);
-    if (modelMigrationPending && readLegacyModel) {
-      const { model } = await legacy.get();
-      if (typeof model === "string" && model && model !== DEFAULT_REALTIME_MODEL && (await kv.get(MODEL_KV_KEY)) === undefined) {
-        await kv.set(MODEL_KV_KEY, { realtimeModel: model });
-      }
-    }
-
-    // The old form stays on screen until the next load (and the key field for
-    // good on a host without a plugin directory): follow what is typed into it.
-    legacy.onChange((next, prev) => {
-      const patch: Record<string, unknown> = {};
-      for (const key of SETTING_KEYS) {
-        if (key in legacyDescriptors && next[key] !== prev[key]) patch[key] = next[key];
-      }
-      if (Object.keys(patch).length > 0) {
-        void saveSettings(patch as Partial<VoiceSettings>).catch((error: unknown) => {
-          bb.log.warn(`voice settings: could not save a change made in bb's settings: ${errorMessage(error)}`);
-        });
-      }
-      keys.onChange(next, prev);
-    });
-  }
-  if (settingsMigrationPending) await kv.set(SETTINGS_MIGRATED_KEY, true);
-  if (modelMigrationPending) await kv.set(modelMigrationKey, true);
 
   // One live session per bb server: starting another ends the last.
   let endActiveSession: (() => void) | null = null;
@@ -514,17 +423,17 @@ export default async function plugin(bb: BbPluginApi) {
     const nextStep = !first ? setupStep(mode) : lastFailure?.mode === mode ? lastFailure.step : undefined;
     const family = provider.family(first ?? (mode === "gemini-api-key" ? mode : undefined));
     return { ...values, hasOpenaiApiKey: Boolean(openai), hasGeminiApiKey: Boolean(gemini),
-      secretStorageMode: keys.mode, detectedPlugins, ...(nextStep ? { nextStep } : {}), ...(family ? { family } : {}) };
+      detectedPlugins, ...(nextStep ? { nextStep } : {}), ...(family ? { family } : {}) };
   }
 
   function setupStep(mode: VoiceSettings["connection"]) {
     if (mode === "auto") return SETUP_STEP;
     if (mode === "plugin") return "Enable a realtime connection plugin in bb settings.";
     if (mode.startsWith("plugin:")) return `Enable ${mode.slice(7)} in bb settings.`;
-    return `Add ${mode === "gemini-api-key" ? "a Gemini" : "an OpenAI"} API key in Voice Mode settings.`;
+    return `Add ${mode === "gemini-api-key" ? "a Gemini" : "an OpenAI"} API key in Thread Voice settings.`;
   }
 
-  bb.rpc.register(voiceModeRpcContract, {
+  bb.rpc.register(threadVoiceRpcContract, {
     "models.list": async ({ scope, refresh }) => provider.list((await loadSettings()).connection, scope, refresh === true),
     "modelSettings.get": () => loadModelSelection(),
     "modelSettings.set": (patch) => saveModelSelection(patch),
@@ -537,7 +446,7 @@ export default async function plugin(bb: BbPluginApi) {
     "geminiApiKey.set": async ({ apiKey }) => ({ hasGeminiApiKey: await keys.set("geminiApiKey", apiKey) }),
   });
 
-  // `bb voice-mode config`: everything the settings page edits, for scripts and agents.
+  // `bb thread-voice config`: everything the settings page edits, for scripts and agents.
   const isConfigKey = (key: string): key is ConfigKey => (CONFIG_KEYS as readonly string[]).includes(key);
   const configKey = (key: string): ConfigKey => {
     if (isConfigKey(key)) return key;
@@ -561,7 +470,7 @@ export default async function plugin(bb: BbPluginApi) {
   /** Every setting as the CLI shows it. The API key is only ever "set" or "not set". */
   async function configValues() {
     const [snapshot, models] = await Promise.all([settingsSnapshot(), loadModelSelection()]);
-    const { hasOpenaiApiKey, hasGeminiApiKey, family: _family, secretStorageMode: _mode, detectedPlugins, ...values } = snapshot;
+    const { hasOpenaiApiKey, hasGeminiApiKey, family: _family, detectedPlugins, ...values } = snapshot;
     return {
       ...values,
       ...models,
@@ -613,6 +522,9 @@ export default async function plugin(bb: BbPluginApi) {
       case "prefixMessages":
         await saveSettings({ prefixMessages: value === null ? DEFAULT_VOICE_SETTINGS.prefixMessages : booleanValue(key, value) });
         return;
+      case "threadContext":
+        await saveSettings({ threadContext: value === null ? DEFAULT_VOICE_SETTINGS.threadContext : oneOf(key, value, THREAD_CONTEXTS) });
+        return;
       case "geminiModel":
       case "realtimeModel":
       case "transcribeModel":
@@ -622,7 +534,7 @@ export default async function plugin(bb: BbPluginApi) {
         return;
       case "openaiApiKey":
       case "geminiApiKey":
-        await keys.set(key, value, true);
+        await keys.set(key, value);
         return;
     }
   }
@@ -638,7 +550,7 @@ export default async function plugin(bb: BbPluginApi) {
     bb.cli.register(
       defineCli({
         name: PLUGIN_ID,
-        summary: "Read and change Voice Mode's settings.",
+        summary: "Read and change Thread Voice's settings.",
         commands: {
           config: cliCommand({
             summary: "Show every setting.",
@@ -723,7 +635,17 @@ export default async function plugin(bb: BbPluginApi) {
     type PendingUpdate = string | { finishedText: string | null };
     const queuedUpdates: PendingUpdate[] = [];
     const formatUpdate = (item: PendingUpdate, liveMode: boolean) =>
-      typeof item === "string" ? item : formatFinishedUpdate(item.finishedText, liveMode);
+      typeof item === "string" ? item : formatFinishedUpdate(item.finishedText, liveMode, feed !== null);
+    // The thread's messages, unless the setting or a failed read leaves the
+    // voice with only the latest one.
+    let feed: ThreadFeed | null = null;
+    /** Messages the model hasn't been given yet. They never prompt it to speak. */
+    const unshared: ThreadMessage[] = [];
+    /** True when some of what was written since did not fit. */
+    let leftOut = false;
+    let listening = false;
+    /** event_ids of thread context. The provider refusing one must not end the session. */
+    const contextEvents = new Set<string>();
     // Playback of the reply being spoken, so a barge-in can tell the model how
     // much the user actually heard. Kept after response.done: audio arrives
     // faster than real time, so most of a reply plays after generation ends.
@@ -871,22 +793,31 @@ export default async function plugin(bb: BbPluginApi) {
         awaitingResult = true;
         blocked = false;
         toBrowser({ type: "AGENT_STATUS", status: "active" });
+        void catchUp();
       },
       settled({ failed, text }) {
         turnEventSeq += 1;
         settledSeq += 1;
         toBrowser({ type: "AGENT_STATUS", status: failed ? "error" : "idle" });
         blocked = false;
-        if (!awaitingResult) return;
+        // A turn the user stopped still leaves messages worth knowing.
+        const announce = awaitingResult;
         awaitingResult = false;
-        queueUpdate(
-          failed ? "[bb update] The agent's turn failed with an error. Tell the user briefly." : { finishedText: text },
-        );
+        const report = () => {
+          if (announce) {
+            queueUpdate(
+              failed ? "[bb update] The agent's turn failed with an error. Tell the user briefly." : { finishedText: text },
+            );
+          }
+        };
+        if (feed) void catchUp(announce && !failed ? text : null).then(report);
+        else report();
       },
       pending() {
         turnEventSeq += 1;
         blocked = true;
         toBrowser({ type: "AGENT_STATUS", status: "waiting for you" });
+        void catchUp();
         queueUpdate("[bb update] The agent stopped to ask the user something in bb (a question or a permission). Tell the user to answer it in bb.");
       },
     };
@@ -933,13 +864,76 @@ export default async function plugin(bb: BbPluginApi) {
       shutdown();
     };
 
+    /**
+     * Give the model whatever was written in the thread since the last read.
+     * `reply` is the final message about to be reported aloud, so it is left
+     * out here unless the spoken update has to cut it short. Never throws.
+     */
+    async function catchUp(reply: string | null = null): Promise<void> {
+      if (!feed || closed) return;
+      try {
+        const final = reply?.trim();
+        const whole = !live || formatFinishedUpdate(reply, true, true).endsWith(JSON.stringify(reply));
+        const news = await feed.news();
+        if (closed) return;
+        unshared.push(...news.messages.filter((m) => !(whole && final && m.from === "agent" && m.text === final)));
+        leftOut ||= !news.complete;
+        shareNews();
+      } catch (error) {
+        bb.log.warn(`voice session ${threadId}: could not read new thread messages: ${errorMessage(error)}`);
+      }
+    }
+
+    /** A working agent writes without any event, and the user may be about to ask. */
+    function catchUpOnSpeech() {
+      if (!awaitingResult || listening) return;
+      listening = true;
+      void catchUp().finally(() => { listening = false; });
+    }
+
+    /** What the model has missed, as texts it can take one by one. */
+    function takeNews(): string[] {
+      const news = { messages: unshared.splice(0), complete: !leftOut };
+      leftOut = false;
+      return newsTexts(news, live ? LIVE_NEWS_TOKENS : NEWS_TOKENS, live ? MAX_LIVE_CONTEXT_BYTES : MAX_CONTEXT_BYTES);
+    }
+
+    function shareNews() {
+      // Any text sent to Gemini cuts off what it is saying, so there the
+      // messages wait and go out with the next spoken update.
+      if (closed || !ready || gemini || !(unshared.length || leftOut)) return;
+      for (const text of takeNews()) sendContext(text);
+    }
+
+    /** Add background the model should know and not react to. */
+    function sendContext(text: string) {
+      const id = eventId();
+      contextEvents.add(id);
+      toUpstream(
+        live
+          ? { type: "session.thinking.append", event_id: id, delegation_id: null, content: text }
+          : {
+              type: "conversation.item.create",
+              event_id: id,
+              item: { type: "message", role: "user", content: [{ type: "input_text", text }] },
+            },
+      );
+    }
+
+    /** True for a refused piece of thread context: the session goes on without it. */
+    function contextRefused(id: unknown, code: unknown): boolean {
+      if (typeof id !== "string" || !contextEvents.delete(id)) return false;
+      bb.log.warn(`voice session ${threadId}: the voice provider refused some thread context (${String(code ?? "no code")})`);
+      return true;
+    }
+
     /** Start the next response the backend owes: tool results first, then bb updates. */
     function respondIfIdle() {
       if (live) return respondLive();
       if (closed || !ready || responseActive || pendingTools.size) return;
       if (!toolOutputsUnanswered && !queuedUpdates.length) return;
       if (gemini) {
-        const text = queuedUpdates.splice(0).map((item) => formatUpdate(item, false)).join("\n");
+        const text = [...takeNews(), ...queuedUpdates.splice(0).map((item) => formatUpdate(item, false))].join("\n");
         responseActive = true;
         toUpstream(geminiText(text, true));
         return;
@@ -1083,18 +1077,19 @@ export default async function plugin(bb: BbPluginApi) {
           if (gemini && text.length > MAX_INSTRUCTION_CHARS) {
             return "Not sent: the instruction is too long. Ask the user to split it into shorter requests.";
           }
+          let message = "";
           try {
             const { prefixMessages } = await loadSettings();
             if (closed || !valid()) return "Session closed.";
+            message = (prefixMessages ? VOICE_PREFIX : "") + truncate(text, MAX_INSTRUCTION_CHARS);
             // The host can publish the entire turn before send resolves.
             previous = { awaiting: awaitingResult, settled: settledSeq, events: turnEventSeq };
             awaitingResult = true;
-            await bb.sdk.threads.send({
-              threadId,
-              mode: "auto",
-              input: [{ type: "text", text: (prefixMessages ? VOICE_PREFIX : "") + truncate(text, MAX_INSTRUCTION_CHARS), mentions: [] }],
-            });
+            // The model just heard this one, so the feed need not repeat it.
+            feed?.sent(message);
+            await bb.sdk.threads.send({ threadId, mode: "auto", input: [{ type: "text", text: message, mentions: [] }] });
           } catch {
+            feed?.unsent(message);
             if (previous && previous.settled === settledSeq && previous.events === turnEventSeq) {
               awaitingResult = previous.awaiting;
             }
@@ -1176,7 +1171,15 @@ export default async function plugin(bb: BbPluginApi) {
           toBrowser({ type: "TOOL", name, detail: status });
           if (pending) return `Agent status: ${status}. The user needs to answer or approve in bb before work can continue.`;
           if (thread.status === "active" || thread.status === "starting") {
-            return `Agent status: ${status}. Work is still in progress; no current result is available yet. This does not mean project context is missing. Report only confirmed progress.`;
+            const progress = `Agent status: ${status}. Work is still in progress; no current result is available yet. This does not mean project context is missing. Report only confirmed progress.`;
+            if (!feed) return progress;
+            // The agent's running commentary says what it is doing right now.
+            const news = await feed.news().catch(() => null);
+            if (news) {
+              unshared.push(...news.messages);
+              leftOut ||= !news.complete;
+            }
+            return [progress, ...takeNews()].join("\n");
           }
           return `Agent status: ${status}. Latest message (data): ${output ? JSON.stringify(truncate(output, MAX_OUTPUT_CHARS)) : "(none)"}`;
         }
@@ -1216,6 +1219,7 @@ export default async function plugin(bb: BbPluginApi) {
     function onSpeechStarted() {
       lastActivity = Date.now();
       sendsAllowed = 1;
+      catchUpOnSpeech();
       toBrowser({ type: "INTERRUPTION" });
       if (!speaking) return;
       const playedMs = Date.now() - speaking.startedAt;
@@ -1356,6 +1360,7 @@ export default async function plugin(bb: BbPluginApi) {
           if (result.started) {
             sendsAllowed = 1;
             stopsAllowed = 1;
+            catchUpOnSpeech();
           }
           toBrowser({ type: "TRANSCRIPT", role: "user", text: result.text });
           break;
@@ -1378,6 +1383,9 @@ export default async function plugin(bb: BbPluginApi) {
           }
           break;
         }
+        case "session.thinking.appended":
+          if (typeof event.client_event_id === "string") contextEvents.delete(event.client_event_id);
+          break;
         case "session.commentary.appended":
           for (const key of [event.client_event_id, event.event_id]) {
             if (typeof key === "string") pendingCommentaries.delete(key);
@@ -1391,6 +1399,7 @@ export default async function plugin(bb: BbPluginApi) {
           break;
         case "error": {
           const error = (event.error ?? {}) as { message?: string; code?: string; client_event_id?: string };
+          if (contextRefused(error.client_event_id, error.code)) break;
           if (error.client_event_id && pendingCommentaries.delete(error.client_event_id)) {
             sendCommentary(COMMENTARY_FALLBACK, false);
           } else if (error.client_event_id && error.client_event_id === pendingFollowUp?.eventId) {
@@ -1415,15 +1424,19 @@ export default async function plugin(bb: BbPluginApi) {
         case "response.created":
           responseActive = true;
           break;
-        case "response.done":
-          if ((event.response as { status?: string } | undefined)?.status === "failed") {
-            return fail(new Error("Realtime response failed. Start a new voice chat."));
+        case "response.done": {
+          const response = event.response as { status?: string; status_details?: { error?: { code?: string } } } | undefined;
+          if (response?.status === "failed") {
+            return fail(new Error(response.status_details?.error?.code === "rate_limit_exceeded"
+              ? "The voice provider's rate limit was reached. Wait a minute, or choose less thread context in Thread Voice settings."
+              : "Realtime response failed. Start a new voice chat."));
           }
           lastActivity = Date.now();
           responseActive = false;
           pendingCreateId = null;
           respondIfIdle();
           break;
+        }
         case "response.output_audio.delta": {
           const delta = String(event.delta ?? "");
           const itemId = String(event.item_id ?? "");
@@ -1454,6 +1467,7 @@ export default async function plugin(bb: BbPluginApi) {
           break;
         case "error": {
           const error = (event.error ?? {}) as { message?: string; code?: string; event_id?: string };
+          if (contextRefused(error.event_id, error.code)) break;
           // Preserve recoverable response.create races; other errors end the session.
           if (error.event_id && error.event_id === pendingCreateId) {
             // Our response.create was refused, so no response.done answers it
@@ -1471,13 +1485,26 @@ export default async function plugin(bb: BbPluginApi) {
       }
     }
 
-    let startContext = "";
+    let title = "Untitled";
+    let latestOutput: string | null = null;
+    let history: ThreadHistory | null = null;
+    let historyTokens = 0;
     let startStatus = "idle";
+
+    /** What the model knows before anyone speaks, sized to the model that will read it. */
+    function startContext(connection: Connection): string[] {
+      if (!history) {
+        const missing = historyTokens ? " The rest of the thread could not be loaded: say so if the user asks about it." : "";
+        return [contextUpdate(title, latestOutput) + missing];
+      }
+      const model = connection.model || URL.parse(connection.url)?.searchParams.get("model") || "";
+      return startTexts(title, history, Math.min(historyTokens, historyLimit(connection.protocol, model)), MAX_CONTEXT_BYTES);
+    }
 
     function startGemini() {
       return new GeminiSession({
         send: toUpstream, browser: toBrowser,
-        notice: (text) => queueUpdate(`[bb update] Voice Mode: ${text}`),
+        notice: (text) => queueUpdate(`[bb update] Thread Voice: ${text}`),
         rewritten: messageText === "rewritten",
         takeContext(count) {
           // Freeze the same prior utterances as runTool, without making a
@@ -1530,7 +1557,7 @@ export default async function plugin(bb: BbPluginApi) {
         if (closed || upstream !== socket) return;
         try {
           if (gemini) return toUpstream(geminiSetup(
-            connection.model!, current.geminiVoice ?? GEMINI_VOICES[0], sessionInstructions(messageText),
+            connection.model!, current.geminiVoice ?? GEMINI_VOICES[0], sessionInstructions(messageText, feed !== null),
             [messageText === "rewritten" ? SEND_REWRITTEN : SEND_VERBATIM, ...AGENT_TOOLS],
           ));
           if (live) return toUpstream({
@@ -1538,9 +1565,9 @@ export default async function plugin(bb: BbPluginApi) {
             event_id: "start_1",
             session: {
               model: connection.model,
-              instructions: liveConversationInstructions(),
+              instructions: liveConversationInstructions(feed !== null),
               // Thread context is data, never part of the instructions.
-              input: [{ type: "message", role: "user", content: [{ type: "input_text", text: startContext }] }],
+              input: startContext(connection).map((text) => ({ type: "message", role: "user", content: [{ type: "input_text", text }] })),
               audio: { format: { type: "audio/pcm", rate: SAMPLE_RATE }, output: { voice } },
               delegation: {
                 type: "responses",
@@ -1559,7 +1586,7 @@ export default async function plugin(bb: BbPluginApi) {
             type: "session.update",
             session: {
               type: "realtime",
-              instructions: sessionInstructions(messageText),
+              instructions: sessionInstructions(messageText, feed !== null),
               output_modalities: ["audio"],
               audio: {
                 input: {
@@ -1602,11 +1629,9 @@ export default async function plugin(bb: BbPluginApi) {
               lastFailure = undefined;
               announceSettings();
             }
-            if (gemini) toUpstream(geminiText(startContext, false));
-            else if (!live) toUpstream({
-              type: "conversation.item.create",
-              item: { type: "message", role: "user", content: [{ type: "input_text", text: startContext }] },
-            });
+            if (gemini) toUpstream(geminiText([...startContext(connection), ...takeNews()].join("\n"), false));
+            else if (!live) startContext(connection).forEach(sendContext);
+            shareNews();
             toBrowser({ type: "READY", inputHz: gemini ? GEMINI_INPUT_HZ : SAMPLE_RATE, outputHz: SAMPLE_RATE });
             if (!turnEventSeq) toBrowser({ type: "AGENT_STATUS", status: blocked ? "waiting for you" : startStatus });
             respondIfIdle();
@@ -1643,7 +1668,7 @@ export default async function plugin(bb: BbPluginApi) {
       const model = picked || pickDefaultDelegationModel(models);
       if (!model) {
         throw needsConfiguration(
-          "GPT-Live needs an OpenAI Responses model for delegation, but none is available. Pick a delegation model in Voice Mode settings.",
+          "GPT-Live needs an OpenAI Responses model for delegation, but none is available. Pick a delegation model in Thread Voice settings.",
         );
       }
       const reasoningEffort = lowestReasoningEffort(models.find((m) => m.id === model));
@@ -1664,15 +1689,27 @@ export default async function plugin(bb: BbPluginApi) {
       }
       const pending = await hasPendingInteraction(threadId);
       if (!turnEventSeq) blocked = pending;
-      const { output } = await bb.sdk.threads.output({ threadId });
-      const [current, stored] = await Promise.all([loadSettings(), loadStoredModelSelection()]);
+      const [{ output }, current, stored] = await Promise.all([
+        bb.sdk.threads.output({ threadId }), loadSettings(), loadStoredModelSelection(),
+      ]);
+      title = thread.title ?? thread.titleFallback ?? "Untitled";
+      latestOutput = output;
+      historyTokens = THREAD_CONTEXT_TOKENS[current.threadContext];
+      if (historyTokens) {
+        const opening = new ThreadFeed(bb.sdk.threads, threadId);
+        try {
+          history = await opening.open(historyTokens);
+          feed = opening;
+        } catch (error) {
+          bb.log.warn(`voice session ${threadId}: could not read the thread: ${errorMessage(error)}`);
+        }
+      }
       const picks = { ...withDefaultModels(stored), preferredFamily: stored.preferredFamily };
       const mode = current.connection;
       const plugins = mode === "openai-api-key" || mode === "gemini-api-key" ? [] : await provider.discover();
       const remaining = candidates(mode, plugins);
       if (closed) return;
       messageText = current.messageText;
-      startContext = contextUpdate(thread.title ?? thread.titleFallback ?? "Untitled", output);
 
       let attempted: Candidate | undefined;
       let delegationFailed = false;
@@ -1681,9 +1718,9 @@ export default async function plugin(bb: BbPluginApi) {
         const source = retry ?? remaining.shift();
         if (!source) {
           const step = !attempted ? setupStep(mode) : delegationFailed
-            ? "Pick a delegation model in Voice Mode settings."
+            ? "Pick a delegation model in Thread Voice settings."
             : attempted.startsWith("plugin:") ? "Check the voice connector’s settings in bb."
-            : `Check your ${attempted === "gemini-api-key" ? "Gemini" : "OpenAI"} key in Voice Mode settings.`;
+            : `Check your ${attempted === "gemini-api-key" ? "Gemini" : "OpenAI"} key in Thread Voice settings.`;
           lastFailure = attempted ? { mode, step } : undefined;
           announceSettings();
           return fail(new Error(step));

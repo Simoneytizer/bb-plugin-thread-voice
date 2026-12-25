@@ -84,10 +84,10 @@ let root: Root;
 let container: HTMLElement;
 let FloatingVoice: ComponentType;
 
-const pill = () => container.querySelector<HTMLElement>("[data-voice-mode-floating]");
+const pill = () => container.querySelector<HTMLElement>("[data-thread-voice-floating]");
 const answer = (n: number, widgetStyle: string) => act(async () => calls[n]!.resolve({ widgetStyle }));
 const fail = (n: number) => act(async () => calls[n]!.reject(new Error("bb server is restarting.")));
-const signal = () => act(async () => host.channels.get("voice-mode:settings")!());
+const signal = () => act(async () => host.channels.get("thread-voice:settings")!());
 const setSession = (session: unknown) =>
   act(async () => {
     host.session = session;
@@ -104,7 +104,7 @@ beforeEach(async () => {
     });
   if (!FloatingVoice) {
     await import("../app");
-    FloatingVoice = host.overlays.get("voice-mode-floating") as ComponentType;
+    FloatingVoice = host.overlays.get("thread-voice-floating") as ComponentType;
   }
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -122,7 +122,7 @@ describe("confirmation overlay", () => {
     ["stop_agent", "Stop agent", "Spoken words"],
     ["get_agent_status", "Check agent status", "Spoken words"],
   ])("shows the exact %s action and sends only the current revision", async (name, action, detail) => {
-    const Overlay = host.overlays.get("voice-mode-confirmation") as ComponentType;
+    const Overlay = host.overlays.get("thread-voice-confirmation") as ComponentType;
     await act(async () => root.render(<Overlay />));
     const decide = vi.fn();
     const show = (id: string) => {
@@ -155,7 +155,7 @@ describe("the settings page", () => {
         id: "voice-behavior",
         title: "Voice & behavior",
       },
-      { id: "voice-models", title: "Models" },
+      { id: "thread-voicels", title: "Models" },
     ]);
   });
 });
@@ -178,7 +178,7 @@ describe("the floating pill's style", () => {
     ["listening", "Agent: Could not send to the agent.", null, "Send failed. Try again"],
     ["listening", "", "waiting for you", "Answer in bb"],
     ["listening", "", "error", "Agent failed"],
-    ["error", "Add an OpenAI or Gemini API key in Voice Mode settings.", null, "Add a key in Voice Mode settings"],
+    ["error", "Add an OpenAI or Gemini API key in Thread Voice settings.", null, "Add a key in Thread Voice settings"],
   ])("shows actionable status without exposing the transcript: %s %s %s", async (phase, caption, agentStatus, label) => {
     const notice = caption?.startsWith("Sent") ? "send_to_agent" : caption?.startsWith("Agent:") ? "send_failed" : null;
     const state = { ...STATE, phase, caption, agentStatus, notice };

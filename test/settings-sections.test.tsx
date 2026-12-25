@@ -34,7 +34,7 @@ const snapshot = (overrides: Partial<VoiceSettingsSnapshot> = {}): VoiceSettings
   prefixMessages: false,
   hasOpenaiApiKey: false,
   hasGeminiApiKey: false,
-  secretStorageMode: "file",
+  threadContext: "30k",
   detectedPlugins: [],
   ...overrides,
 });
@@ -60,13 +60,13 @@ const choose = (id: string, value: string) =>
 const button = (name: string) =>
   Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((el) => el.textContent!.trim() === name);
 const click = (el: HTMLElement) => act(async () => el.click());
-const errors = () => Array.from(container.querySelectorAll(".vm-settings-message--error")).map((el) => el.textContent);
-const labels = () => Array.from(container.querySelectorAll(".vm-settings-label")).map((el) => el.textContent);
+const errors = () => Array.from(container.querySelectorAll(".tv-settings-message--error")).map((el) => el.textContent);
+const labels = () => Array.from(container.querySelectorAll(".tv-settings-label")).map((el) => el.textContent);
 const disclosure = (name: string) =>
-  Array.from(container.querySelectorAll<HTMLButtonElement>(".vm-settings-disclosure")).find((el) =>
+  Array.from(container.querySelectorAll<HTMLButtonElement>(".tv-settings-disclosure")).find((el) =>
     el.textContent!.includes(name),
   );
-const keyInput = () => container.querySelector<HTMLInputElement>("#vm-openai-api-key");
+const keyInput = () => container.querySelector<HTMLInputElement>("#tv-openai-api-key");
 const type = (value: string) =>
   act(async () => {
     const input = keyInput()!;
@@ -99,14 +99,15 @@ describe("Voice & behavior", () => {
   };
   const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"]')!;
 
-  it("shows the saved values in four plainly labelled rows", async () => {
-    await mount(snapshot({ voice: "cedar", widgetStyle: "compact", messageText: "rewritten", prefixMessages: true }));
-    expect(labels()).toEqual(["Voice", "Sidebar widget", "Messages to agent", "Tag spoken messages"]);
-    expect(select("vm-voice").value).toBe("cedar");
-    expect(select("vm-widget-style").value).toBe("compact");
-    expect(select("vm-message-text").value).toBe("rewritten");
+  it("shows the saved values in five plainly labelled rows", async () => {
+    await mount(snapshot({ voice: "cedar", widgetStyle: "compact", messageText: "rewritten", prefixMessages: true, threadContext: "60k" }));
+    expect(labels()).toEqual(["Voice", "Thread context", "Sidebar widget", "Messages to agent", "Tag spoken messages"]);
+    expect(select("tv-voice").value).toBe("cedar");
+    expect(select("tv-thread-context").value).toBe("60k");
+    expect(select("tv-widget-style").value).toBe("compact");
+    expect(select("tv-message-text").value).toBe("rewritten");
     expect(toggle().getAttribute("aria-checked")).toBe("true");
-    expect(Array.from(select("vm-voice").options).map((option) => option.textContent)).toEqual([
+    expect(Array.from(select("tv-voice").options).map((option) => option.textContent)).toEqual([
       "Marin",
       "Cedar",
       "Alloy",
@@ -119,9 +120,11 @@ describe("Voice & behavior", () => {
       "Verse",
     ]);
     expect(text()).toContain("Reads replies aloud.");
+    // Choosing more context shares more text and costs more: say both here.
+    expect(text()).toContain("sent to your voice provider, and more costs more");
     expect(text()).toContain("Detailed shows the thread name. Compact hides it.");
     expect(text()).toContain("Send the transcript or let the voice model rewrite it.");
-    expect(text()).toContain("Add [Voice Mode] to the start of each spoken message.");
+    expect(text()).toContain("Add [Thread Voice] to the start of each spoken message.");
     // No rule in brackets on any label or option.
     expect(text()).not.toMatch(/\((default|empty)/i);
   });
@@ -136,9 +139,9 @@ describe("Voice & behavior", () => {
   });
 
   it.each([
-    ["vm-voice", "ash", { voice: "ash" }],
-    ["vm-widget-style", "compact", { widgetStyle: "compact" }],
-    ["vm-message-text", "rewritten", { messageText: "rewritten" }],
+    ["tv-voice", "ash", { voice: "ash" }],
+    ["tv-widget-style", "compact", { widgetStyle: "compact" }],
+    ["tv-message-text", "rewritten", { messageText: "rewritten" }],
   ])("saves a choice from %s, and shows it before the answer", async (id, value, patch) => {
     await mount();
     await choose(id, value);
@@ -156,7 +159,7 @@ describe("Voice & behavior", () => {
     expect(toggle().type).toBe("button");
     for (const control of [...Array.from(container.querySelectorAll("select")), toggle()]) {
       const description = document.getElementById(control.getAttribute("aria-describedby")!);
-      expect(description).toBe(control.closest(".vm-settings-row")!.querySelector(".vm-settings-desc"));
+      expect(description).toBe(control.closest(".tv-settings-row")!.querySelector(".tv-settings-desc"));
     }
     await click(toggle());
     expect(callsTo("settings.set").map((call) => call.input)).toEqual([{ prefixMessages: true }]);
@@ -165,18 +168,18 @@ describe("Voice & behavior", () => {
 
   it("puts back the saved value, with the reason, when a save fails", async () => {
     await mount();
-    await choose("vm-voice", "echo");
+    await choose("tv-voice", "echo");
     await fail("settings.set", 0, "bb server is restarting.");
     expect(errors()).toEqual(["bb server is restarting."]);
     await answer("settings.get", 1, snapshot());
-    expect(select("vm-voice").value).toBe("marin");
+    expect(select("tv-voice").value).toBe("marin");
   });
 
   it("follows a change made somewhere else", async () => {
     await mount();
-    await signal("voice-mode:settings");
+    await signal("thread-voice:settings");
     await answer("settings.get", 1, snapshot({ voice: "sage" }));
-    expect(select("vm-voice").value).toBe("sage");
+    expect(select("tv-voice").value).toBe("sage");
   });
 
   it("offers to try again when the values cannot be read", async () => {
@@ -186,15 +189,15 @@ describe("Voice & behavior", () => {
     await click(button("Try again")!);
     await answer("settings.get", 1, snapshot({ voice: "verse" }));
     expect(errors()).toEqual([]);
-    expect(select("vm-voice").value).toBe("verse");
+    expect(select("tv-voice").value).toBe("verse");
   });
 
   it("drops an older read that answers after a newer one", async () => {
     await act(async () => root.render(<VoiceBehaviorSettings />));
-    await signal("voice-mode:settings");
+    await signal("thread-voice:settings");
     await answer("settings.get", 1, snapshot({ voice: "coral" }));
     await answer("settings.get", 0, snapshot({ voice: "alloy" }));
-    expect(select("vm-voice").value).toBe("coral");
+    expect(select("tv-voice").value).toBe("coral");
   });
 });
 
@@ -203,8 +206,8 @@ describe("Connection", () => {
     await act(async () => root.render(<VoiceConnectionSettings />));
     await answer("settings.get", 0, values);
   };
-  const status = () => container.querySelector<HTMLElement>(".vm-settings-status")!;
-  const pluginList = () => container.querySelector(".vm-settings-plugins");
+  const status = () => container.querySelector<HTMLElement>(".tv-settings-status")!;
+  const pluginList = () => container.querySelector(".tv-settings-plugins");
 
   describe("status", () => {
     it.each([
@@ -242,7 +245,7 @@ describe("Connection", () => {
         snapshot(),
         "warn",
         "Not configured",
-        "Add an OpenAI or Gemini API key in Voice Mode settings.",
+        "Add an OpenAI or Gemini API key in Thread Voice settings.",
       ],
       [
         "no plugin in plugin-only mode, key or not",
@@ -256,37 +259,37 @@ describe("Connection", () => {
         snapshot({ connection: "openai-api-key", detectedPlugins: PROXY }),
         "warn",
         "Not configured",
-        "Add an OpenAI API key in Voice Mode settings.",
+        "Add an OpenAI API key in Thread Voice settings.",
       ],
     ])("reports %s", async (_name, values, tone, label, detail) => {
       expect(connectionStatus(values)).toEqual({ tone, label, detail });
       await mount(values);
       expect(status().dataset.tone).toBe(tone);
-      expect(status().querySelector(".vm-settings-status__label")!.textContent).toBe(label);
-      expect(status().querySelector(".vm-settings-status__detail")?.textContent ?? "").toBe(detail);
+      expect(status().querySelector(".tv-settings-status__label")!.textContent).toBe(label);
+      expect(status().querySelector(".tv-settings-status__detail")?.textContent ?? "").toBe(detail);
     });
   });
 
   describe("connection mode", () => {
     it("offers every mode and connector in plain words, with a line about the one chosen", async () => {
       await mount(snapshot({ detectedPlugins: PROXY }));
-      expect(Array.from(select("vm-connection").options).map((option) => [option.value, option.textContent])).toEqual([
+      expect(Array.from(select("tv-connection").options).map((option) => [option.value, option.textContent])).toEqual([
         ["auto", "Automatic"],
         ["plugin", "Connection plugin only"],
         ["openai-api-key", "OpenAI API key"],
         ["gemini-api-key", "Gemini API key"],
         ["plugin:proxy-ai", "proxy-ai"],
       ]);
-      const hint = document.getElementById(select("vm-connection").getAttribute("aria-describedby")!)!;
+      const hint = document.getElementById(select("tv-connection").getAttribute("aria-describedby")!)!;
       expect(hint.textContent).toBe("Tries plugins in order, then saved OpenAI and Gemini keys. Only switches before audio starts.");
 
-      await choose("vm-connection", "plugin");
+      await choose("tv-connection", "plugin");
       expect(callsTo("settings.set").map((call) => call.input)).toEqual([{ connection: "plugin" }]);
       expect(hint.textContent).toBe("Uses only the first detected plugin. Never uses saved keys.");
 
       await answer("settings.set", 0, snapshot({ connection: "plugin", detectedPlugins: PROXY }));
-      await choose("vm-connection", "openai-api-key");
-      expect(document.getElementById(select("vm-connection").getAttribute("aria-describedby")!)!.textContent).toBe(
+      await choose("tv-connection", "openai-api-key");
+      expect(document.getElementById(select("tv-connection").getAttribute("aria-describedby")!)!.textContent).toBe(
         "Ignores connection plugins.",
       );
     });
@@ -311,7 +314,7 @@ describe("Connection", () => {
       expect(keyInput()).not.toBeNull();
       expect(disclosure("Add fallback OpenAI API key")!.getAttribute("aria-expanded")).toBe("true");
       expect(disclosure("Add fallback OpenAI API key")!.getAttribute("aria-controls")).toBe(
-        keyInput()!.closest(".vm-settings-group")!.id,
+        keyInput()!.closest(".tv-settings-group")!.id,
       );
       await click(disclosure("Add fallback OpenAI API key")!);
       expect(keyInput()).toBeNull();
@@ -409,7 +412,7 @@ describe("Connection", () => {
       expect(input.type).toBe("password");
       expect(input.getAttribute("autocomplete")).toBe("off");
       expect(input.placeholder).toBe("sk-...");
-      expect(container.querySelector('label[for="vm-openai-api-key"]')!.textContent).toBe("OpenAI API key");
+      expect(container.querySelector('label[for="tv-openai-api-key"]')!.textContent).toBe("OpenAI API key");
       expect(button("Save")!.disabled).toBe(true);
     });
 
@@ -457,32 +460,16 @@ describe("Connection", () => {
       expect(button("Remove")).toBeUndefined();
       expect(status().textContent).toContain("Not configured");
     });
-
-    it("points at bb's own field on a host that keeps the key there", async () => {
-      await mount(snapshot({ connection: "openai-api-key", hasOpenaiApiKey: true, secretStorageMode: "legacy-settings" }));
-      expect(labels()).toEqual(["Connection mode", "OpenAI API key"]);
-      expect(text()).toContain("Set or clear the key in Configuration above.");
-      expect(text()).toContain("Saved on host");
-      expect(keyInput()).toBeNull();
-      expect(button("Save")).toBeUndefined();
-      expect(button("Remove")).toBeUndefined();
-    });
-
-    it("offers no Remove for an unused key on such a host", async () => {
-      await mount(snapshot({ connection: "plugin", hasOpenaiApiKey: true, secretStorageMode: "legacy-settings" }));
-      expect(text()).toContain("Unused in plugin-only mode.");
-      expect(button("Remove")).toBeUndefined();
-    });
   });
 
   describe("a change of state", () => {
     it("moves between the layouts as the mode changes", async () => {
       await mount(snapshot({ detectedPlugins: PROXY }));
-      await choose("vm-connection", "openai-api-key");
+      await choose("tv-connection", "openai-api-key");
       expect(keyInput()).not.toBeNull();
       expect(disclosure("Browse connection plugins")).toBeUndefined();
       await answer("settings.set", 0, snapshot({ connection: "openai-api-key", detectedPlugins: PROXY }));
-      await choose("vm-connection", "plugin");
+      await choose("tv-connection", "plugin");
       expect(keyInput()).toBeNull();
       expect(disclosure("Browse connection plugins")).toBeDefined();
     });
@@ -490,7 +477,7 @@ describe("Connection", () => {
     it("follows a plugin installed while the page is open", async () => {
       await mount(snapshot());
       expect(status().textContent).toContain("Not configured");
-      await signal("voice-mode:settings");
+      await signal("thread-voice:settings");
       await answer("settings.get", 1, snapshot({ detectedPlugins: PROXY }));
       expect(status().textContent).toContain("Plugin detected: proxy-ai");
       expect(pluginList()).toBeNull();
@@ -502,7 +489,7 @@ describe("Connection", () => {
     const open = async () => {
       await mount(snapshot());
       await click(disclosure("Browse connection plugins")!);
-      return Array.from(container.querySelectorAll<HTMLElement>(".vm-settings-plugin"));
+      return Array.from(container.querySelectorAll<HTMLElement>(".tv-settings-plugin"));
     };
 
     it("gives each plugin a name, a summary, its commands, a docs link and any caveat", async () => {
@@ -510,8 +497,8 @@ describe("Connection", () => {
       expect(items).toHaveLength(PLUGINS.length);
       PLUGINS.forEach((plugin, index) => {
         const item = items[index]!;
-        expect(item.querySelector(".vm-settings-label")!.textContent).toBe(plugin.name);
-        expect(item.querySelector(".vm-settings-plugin__note")?.textContent).toBe(plugin.note);
+        expect(item.querySelector(".tv-settings-label")!.textContent).toBe(plugin.name);
+        expect(item.querySelector(".tv-settings-plugin__note")?.textContent).toBe(plugin.note);
         expect(item.textContent).toContain(plugin.summary);
         expect(Array.from(item.querySelectorAll("code")).map((el) => el.textContent)).toEqual([...plugin.commands]);
         const link = item.querySelector<HTMLAnchorElement>("a")!;
@@ -529,7 +516,7 @@ describe("Connection", () => {
       vi.stubGlobal("navigator", { clipboard: { writeText } });
       vi.useFakeTimers();
       const items = await open();
-      const copy = items[0]!.querySelector<HTMLButtonElement>(".vm-settings-command button")!;
+      const copy = items[0]!.querySelector<HTMLButtonElement>(".tv-settings-command button")!;
       expect(copy.textContent).toBe("Copy");
       expect(copy.getAttribute("aria-label")).toBe(`Copy command: ${PLUGINS[0]!.commands[0]}`);
       await click(copy);
@@ -547,7 +534,7 @@ describe("Connection", () => {
     ])("claims nothing when the browser %s", async (_name, navigator) => {
       vi.stubGlobal("navigator", navigator);
       const items = await open();
-      const copy = items[0]!.querySelector<HTMLButtonElement>(".vm-settings-command button")!;
+      const copy = items[0]!.querySelector<HTMLButtonElement>(".tv-settings-command button")!;
       await click(copy);
       expect(copy.textContent).toBe("Copy");
     });
@@ -559,7 +546,7 @@ describe("Gemini and pinned connections", () => {
     await act(async () => root.render(<VoiceConnectionSettings />));
     await answer("settings.get", 0, snapshot({ connection: "gemini-api-key", family: "gemini" }));
     expect(keyInput()).toBeNull();
-    const input = container.querySelector<HTMLInputElement>("#vm-gemini-api-key")!;
+    const input = container.querySelector<HTMLInputElement>("#tv-gemini-api-key")!;
     expect(input.type).toBe("password");
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "test-value");
@@ -578,9 +565,9 @@ describe("Gemini and pinned connections", () => {
   it("shows only a Gemini voice on a known Gemini connector", async () => {
     await act(async () => root.render(<VoiceBehaviorSettings />));
     await answer("settings.get", 0, snapshot({ connection: "plugin:proxy-ai", family: "gemini", detectedPlugins: PROXY }));
-    expect(select("vm-voice")).toBeNull();
-    expect(select("vm-gemini-voice").value).toBe("Kore");
-    await choose("vm-gemini-voice", "Aoede");
+    expect(select("tv-voice")).toBeNull();
+    expect(select("tv-gemini-voice").value).toBe("Kore");
+    await choose("tv-gemini-voice", "Aoede");
     expect(callsTo("settings.set")[0]?.input).toEqual({ geminiVoice: "Aoede" });
   });
 
@@ -588,9 +575,9 @@ describe("Gemini and pinned connections", () => {
     await act(async () => root.render(<VoiceConnectionSettings />));
     const nextStep = "Enable other in bb settings.";
     await answer("settings.get", 0, snapshot({ connection: "plugin:other", detectedPlugins: PROXY, nextStep }));
-    expect(select("vm-connection").value).toBe("plugin:other");
+    expect(select("tv-connection").value).toBe("plugin:other");
     expect(text()).toContain(nextStep);
-    await choose("vm-connection", "plugin:proxy-ai");
+    await choose("tv-connection", "plugin:proxy-ai");
     expect(callsTo("settings.set")[0]?.input).toEqual({ connection: "plugin:proxy-ai" });
     await answer("settings.set", 0, snapshot({ connection: "plugin:proxy-ai", detectedPlugins: PROXY, nextStep: "Choose another connection." }));
     expect(container.querySelector('[role="status"]')!.textContent).toContain("Choose another connection.");

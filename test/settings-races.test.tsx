@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VoiceSettingsSnapshot } from "../contract";
-import { VoiceBehaviorSettings, VoiceConnectionSettings, VoiceModeModelSettings } from "../settings";
+import { VoiceBehaviorSettings, VoiceConnectionSettings, ThreadVoiceModelSettings } from "../settings";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -31,7 +31,7 @@ const snap = (overrides: Partial<VoiceSettingsSnapshot> = {}): VoiceSettingsSnap
   prefixMessages: false,
   hasOpenaiApiKey: false,
   hasGeminiApiKey: false,
-  secretStorageMode: "file",
+  threadContext: "30k",
   detectedPlugins: [],
   ...overrides,
 });
@@ -66,8 +66,8 @@ describe("Settings transitions", () => {
   it("locks related controls until the settings write settles", async () => {
     await act(async () => root.render(<VoiceBehaviorSettings />));
     await act(async () => callsTo("settings.get")[0]!.resolve(snap()));
-    const voice = container.querySelector<HTMLSelectElement>("#vm-voice")!;
-    const widget = container.querySelector<HTMLSelectElement>("#vm-widget-style")!;
+    const voice = container.querySelector<HTMLSelectElement>("#tv-voice")!;
+    const widget = container.querySelector<HTMLSelectElement>("#tv-widget-style")!;
     await act(async () => {
       voice.value = "sage";
       voice.dispatchEvent(new Event("change", { bubbles: true }));
@@ -84,10 +84,10 @@ describe("Settings transitions", () => {
     await act(async () => root.render(<VoiceConnectionSettings />));
     await act(async () => callsTo("settings.get")[0]!.resolve(snap()));
 
-    await signal("voice-mode:settings");
+    await signal("thread-voice:settings");
     expect(callsTo("settings.get")).toHaveLength(2);
 
-    const input = container.querySelector<HTMLInputElement>("#vm-gemini-api-key")!;
+    const input = container.querySelector<HTMLInputElement>("#tv-gemini-api-key")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "AIza-test-key");
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -105,7 +105,7 @@ describe("Settings transitions", () => {
       callsTo("settings.get")[1]!.resolve(
         snap({
           hasGeminiApiKey: false,
-          nextStep: "Add an OpenAI or Gemini API key in Voice Mode settings.",
+          nextStep: "Add an OpenAI or Gemini API key in Thread Voice settings.",
         }),
       ),
     );
@@ -129,7 +129,7 @@ describe("Settings transitions", () => {
     const removeBtn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Remove")!;
     await act(async () => removeBtn.click());
 
-    await signal("voice-mode:settings");
+    await signal("thread-voice:settings");
     await act(async () =>
       callsTo("settings.get")[1]!.resolve(
         snap({
@@ -147,7 +147,7 @@ describe("Settings transitions", () => {
   });
 
   it("checks the selected key rather than fallback credentials", async () => {
-    await act(async () => root.render(<VoiceModeModelSettings />));
+    await act(async () => root.render(<ThreadVoiceModelSettings />));
     await act(async () =>
       callsTo("modelSettings.get")[0]!.resolve({
         realtimeModel: "",
@@ -157,7 +157,7 @@ describe("Settings transitions", () => {
     );
 
     await act(async () => {
-      for (const c of callsTo("models.list")) c.reject(new Error("Add a Gemini API key in Voice Mode settings."));
+      for (const c of callsTo("models.list")) c.reject(new Error("Add a Gemini API key in Thread Voice settings."));
     });
 
     await act(async () =>
@@ -167,20 +167,20 @@ describe("Settings transitions", () => {
           family: "gemini",
           hasOpenaiApiKey: true,
           hasGeminiApiKey: false,
-          nextStep: "Add a Gemini API key in Voice Mode settings.",
+          nextStep: "Add a Gemini API key in Thread Voice settings.",
         }),
       ),
     );
     expect(container.textContent).toContain("Model choices appear after setup.");
-    expect(container.querySelector(".vm-settings-message--error")).toBeNull();
+    expect(container.querySelector(".tv-settings-message--error")).toBeNull();
 
-    const geminiSelect = container.querySelector<HTMLSelectElement>("#vm-gemini-model");
+    const geminiSelect = container.querySelector<HTMLSelectElement>("#tv-gemini-model");
     expect(geminiSelect).toBeNull();
 
   });
 
   it("waits for setup before showing errors or pickers", async () => {
-    await act(async () => root.render(<VoiceModeModelSettings />));
+    await act(async () => root.render(<ThreadVoiceModelSettings />));
     await act(async () =>
       callsTo("modelSettings.get")[0]!.resolve({
         realtimeModel: "",
@@ -191,25 +191,25 @@ describe("Settings transitions", () => {
 
     await act(async () => {
       for (const c of callsTo("models.list")) {
-        c.reject(new Error("Add an OpenAI or Gemini API key in Voice Mode settings."));
+        c.reject(new Error("Add an OpenAI or Gemini API key in Thread Voice settings."));
       }
     });
-    expect(container.querySelector(".vm-settings-toolbar__caption")?.textContent).toBe(
+    expect(container.querySelector(".tv-settings-toolbar__caption")?.textContent).toBe(
       "Loading live models...",
     );
-    expect(container.querySelector(".vm-settings-message--error")).toBeNull();
-    expect(container.querySelector("#vm-realtime-model")).toBeNull();
+    expect(container.querySelector(".tv-settings-message--error")).toBeNull();
+    expect(container.querySelector("#tv-realtime-model")).toBeNull();
 
     await act(async () =>
       callsTo("settings.get")[0]!.resolve(
-        snap({ nextStep: "Add an OpenAI or Gemini API key in Voice Mode settings." }),
+        snap({ nextStep: "Add an OpenAI or Gemini API key in Thread Voice settings." }),
       ),
     );
     expect(container.textContent).toBe("Model choices appear after setup.");
   });
 
   it("hides unrelated controls when both catalog and settings reads fail", async () => {
-    await act(async () => root.render(<VoiceModeModelSettings />));
+    await act(async () => root.render(<ThreadVoiceModelSettings />));
     await act(async () =>
       callsTo("modelSettings.get")[0]!.resolve({
         realtimeModel: "",
@@ -226,18 +226,18 @@ describe("Settings transitions", () => {
         });
       }
     });
-    expect(container.querySelector("#vm-gemini-model")).not.toBeNull();
-    expect(container.querySelector("#vm-realtime-model")).toBeNull();
+    expect(container.querySelector("#tv-gemini-model")).not.toBeNull();
+    expect(container.querySelector("#tv-realtime-model")).toBeNull();
 
-    await signal("voice-mode:connection-settings");
-    expect(container.querySelector("#vm-realtime-model")).toBeNull();
+    await signal("thread-voice:connection-settings");
+    expect(container.querySelector("#tv-realtime-model")).toBeNull();
 
     await act(async () => {
       for (const c of callsTo("models.list").slice(3)) c.reject(new Error("Gemini model list unavailable"));
     });
     await act(async () => callsTo("settings.get")[0]!.reject(new Error("Server busy")));
-    expect(container.querySelector("#vm-realtime-model")).toBeNull();
-    expect(container.querySelector("#vm-gemini-model")).toBeNull();
+    expect(container.querySelector("#tv-realtime-model")).toBeNull();
+    expect(container.querySelector("#tv-gemini-model")).toBeNull();
   });
 
   it("does not infer two voices from an unrelated connector", async () => {
@@ -252,8 +252,8 @@ describe("Settings transitions", () => {
         }),
       ),
     );
-    expect(container.querySelector("#vm-gemini-voice")).toBeNull();
-    expect(container.querySelector("#vm-voice")).not.toBeNull();
+    expect(container.querySelector("#tv-gemini-voice")).toBeNull();
+    expect(container.querySelector("#tv-voice")).not.toBeNull();
   });
 
   it("unindents a saved Gemini key", async () => {
@@ -269,7 +269,7 @@ describe("Settings transitions", () => {
     )!;
     await act(async () => disc.click());
 
-    const input = container.querySelector<HTMLInputElement>("#vm-gemini-api-key")!;
+    const input = container.querySelector<HTMLInputElement>("#tv-gemini-api-key")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "AIza-key");
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -282,7 +282,7 @@ describe("Settings transitions", () => {
       b.textContent?.includes("Add fallback Gemini API key"),
     );
     expect(discAfter).toBeUndefined();
-    const row = container.querySelector("#vm-gemini-api-key")!.closest(".vm-settings-row")!;
-    expect(row.classList.contains("vm-settings-row--nested")).toBe(false);
+    const row = container.querySelector("#tv-gemini-api-key")!.closest(".tv-settings-row")!;
+    expect(row.classList.contains("tv-settings-row--nested")).toBe(false);
   });
 });

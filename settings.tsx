@@ -1,7 +1,7 @@
-// Voice Mode's settings page: three sections bb draws below the plugin's
+// Thread Voice's settings page: three sections bb draws below the plugin's
 // header (app.slots.settingsSection). bb renders each section's title;
 // everything inside the card is ours, styled by the
-// `.vm-settings-*` rules in app.css with bb's theme variables.
+// `.tv-settings-*` rules in app.css with bb's theme variables.
 //
 // The values live in the plugin's backend (see server.ts), so the page reads
 // and writes them over rpc. Each API key only ever goes one way: the
@@ -15,17 +15,17 @@ import type {
   VoiceModelSelection,
   VoiceSettings,
   VoiceSettingsSnapshot,
-  voiceModeRpcContract,
+  threadVoiceRpcContract,
 } from "./contract";
 
 // The contract module is imported for its types only: it pulls in the schema
 // library, which the page has no use for. test/settings.test.tsx checks these
 // against the contract's own values.
-export const DEFAULT_REALTIME_MODEL = "gpt-realtime-2";
+export const DEFAULT_REALTIME_MODEL = "gpt-realtime-2.1";
 export const DEFAULT_TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe";
-export const MODEL_SETTINGS_CHANNEL = "voice-mode:model-settings";
-export const CONNECTION_SETTINGS_CHANNEL = "voice-mode:connection-settings";
-export const SETTINGS_CHANNEL = "voice-mode:settings";
+export const MODEL_SETTINGS_CHANNEL = "thread-voice:model-settings";
+export const CONNECTION_SETTINGS_CHANNEL = "thread-voice:connection-settings";
+export const SETTINGS_CHANNEL = "thread-voice:settings";
 
 type Option<T extends string> = { readonly value: T; readonly label: string };
 
@@ -52,6 +52,13 @@ export const MESSAGE_TEXT_OPTIONS: ReadonlyArray<Option<VoiceSettings["messageTe
   { value: "rewritten", label: "Rewritten" },
 ];
 
+export const THREAD_CONTEXT_OPTIONS: ReadonlyArray<Option<VoiceSettings["threadContext"]>> = [
+  { value: "latest", label: "Latest agent message only" },
+  { value: "10k", label: "Up to 10,000 tokens" },
+  { value: "30k", label: "Up to 30,000 tokens" },
+  { value: "60k", label: "Up to 60,000 tokens" },
+];
+
 export const CONNECTION_OPTIONS: ReadonlyArray<Option<VoiceSettings["connection"]>> = [
   { value: "auto", label: "Automatic" },
   { value: "plugin", label: "Connection plugin only" },
@@ -72,6 +79,7 @@ const DEFAULT_SETTINGS: VoiceSettings = {
   widgetStyle: "detailed",
   messageText: "verbatim",
   prefixMessages: false,
+  threadContext: "30k",
 };
 
 const VENDOR_LABELS: Record<string, string> = {
@@ -133,8 +141,8 @@ function errorText(error: unknown): string {
 
 function Card({ children }: { children: ReactNode }) {
   return (
-    <div className="vm-settings">
-      <div className="vm-settings-card">{children}</div>
+    <div className="tv-settings">
+      <div className="tv-settings-card">{children}</div>
     </div>
   );
 }
@@ -167,33 +175,33 @@ function Row({
 }) {
   const controlId = labelFor ?? labelId;
   const className = [
-    "vm-settings-row",
-    nested && "vm-settings-row--nested",
-    wide && "vm-settings-row--wide",
-    inline && "vm-settings-row--inline",
+    "tv-settings-row",
+    nested && "tv-settings-row--nested",
+    wide && "tv-settings-row--wide",
+    inline && "tv-settings-row--inline",
   ]
     .filter(Boolean)
     .join(" ");
   return (
     <div className={className}>
-      <div className="vm-settings-row__text">
+      <div className="tv-settings-row__text">
         {labelFor ? (
-          <label id={labelId} htmlFor={labelFor} className="vm-settings-label">
+          <label id={labelId} htmlFor={labelFor} className="tv-settings-label">
             {label}
           </label>
         ) : (
-          <span id={labelId} className="vm-settings-label">
+          <span id={labelId} className="tv-settings-label">
             {label}
           </span>
         )}
         {description ? (
-          <p className="vm-settings-desc" id={controlId ? `${controlId}-description` : undefined}>
+          <p className="tv-settings-desc" id={controlId ? `${controlId}-description` : undefined}>
             {description}
           </p>
         ) : null}
         {notes}
       </div>
-      <div className="vm-settings-row__control">{children}</div>
+      <div className="tv-settings-row__control">{children}</div>
     </div>
   );
 }
@@ -212,7 +220,7 @@ function Select<T extends string>({
   onChange: (next: T) => void;
 }) {
   return (
-    <span className="vm-settings-select">
+    <span className="tv-settings-select">
       <select
         id={id}
         value={value}
@@ -248,14 +256,14 @@ function Switch({
     <button
       type="button"
       role="switch"
-      className="vm-settings-switch"
+      className="tv-settings-switch"
       aria-checked={checked}
       aria-labelledby={labelledBy}
       aria-describedby={`${labelledBy}-description`}
       disabled={disabled}
       onClick={() => onChange(!checked)}
     >
-      <span className="vm-settings-switch__thumb" />
+      <span className="tv-settings-switch__thumb" />
     </button>
   );
 }
@@ -263,7 +271,7 @@ function Switch({
 function Chevron() {
   return (
     <svg
-      className="vm-settings-disclosure__chevron"
+      className="tv-settings-disclosure__chevron"
       viewBox="0 0 24 24"
       width="14"
       height="14"
@@ -298,21 +306,21 @@ function Disclosure({
   return (
     <button
       type="button"
-      className="vm-settings-disclosure"
+      className="tv-settings-disclosure"
       aria-expanded={open}
       aria-controls={open ? controls : undefined}
       onClick={onToggle}
     >
       <Chevron />
-      <span className="vm-settings-disclosure__label">{label}</span>
-      {summary && !open ? <span className="vm-settings-disclosure__summary">{summary}</span> : null}
+      <span className="tv-settings-disclosure__label">{label}</span>
+      {summary && !open ? <span className="tv-settings-disclosure__summary">{summary}</span> : null}
     </button>
   );
 }
 
 function Message({ tone = "muted", children }: { tone?: "muted" | "error"; children: ReactNode }) {
   return (
-    <p className={`vm-settings-message vm-settings-message--${tone}`} role={tone === "error" ? "alert" : undefined}>
+    <p className={`tv-settings-message tv-settings-message--${tone}`} role={tone === "error" ? "alert" : undefined}>
       {children}
     </p>
   );
@@ -334,7 +342,7 @@ interface VoiceSettingsState {
 }
 
 function useVoiceSettings(): VoiceSettingsState {
-  const rpc = useRpc<typeof voiceModeRpcContract>();
+  const rpc = useRpc<typeof threadVoiceRpcContract>();
   const [snapshot, setSnapshot] = useState<VoiceSettingsSnapshot | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -424,7 +432,7 @@ function SettingsErrors({ state }: { state: VoiceSettingsState }) {
       {state.loadError ? (
         <Message tone="error">
           Could not load your settings: {state.loadError}{" "}
-          <button type="button" className="vm-settings-link" onClick={state.reload}>
+          <button type="button" className="tv-settings-link" onClick={state.reload}>
             Try again
           </button>
         </Message>
@@ -451,16 +459,16 @@ export function VoiceBehaviorSettings(_props: PluginSettingsSectionProps) {
     <Card>
       <SettingsErrors state={state} />
       {showGemini ? (
-        <Row label="Gemini voice" labelFor="vm-gemini-voice" description="Reads Gemini Live replies aloud.">
-          <Select id="vm-gemini-voice" value={values.geminiVoice ?? GEMINI_VOICES[0]}
+        <Row label="Gemini voice" labelFor="tv-gemini-voice" description="Reads Gemini Live replies aloud.">
+          <Select id="tv-gemini-voice" value={values.geminiVoice ?? GEMINI_VOICES[0]}
             options={GEMINI_VOICES.map((value) => ({ value, label: value }))} disabled={locked}
             onChange={(geminiVoice) => void state.save({ geminiVoice })} />
         </Row>
       ) : null}
       {!showGemini || unknownPlugin ? (
-        <Row label={unknownPlugin ? "OpenAI voice" : "Voice"} labelFor="vm-voice" description="Reads replies aloud.">
+        <Row label={unknownPlugin ? "OpenAI voice" : "Voice"} labelFor="tv-voice" description="Reads replies aloud.">
           <Select
-            id="vm-voice"
+            id="tv-voice"
             value={values.voice}
             options={VOICE_OPTIONS}
             disabled={locked}
@@ -469,12 +477,25 @@ export function VoiceBehaviorSettings(_props: PluginSettingsSectionProps) {
         </Row>
       ) : null}
       <Row
+        label="Thread context"
+        labelFor="tv-thread-context"
+        description="How much of the conversation the voice reads, newest messages first. It is sent to your voice provider, and more costs more."
+      >
+        <Select
+          id="tv-thread-context"
+          value={values.threadContext}
+          options={THREAD_CONTEXT_OPTIONS}
+          disabled={locked}
+          onChange={(threadContext) => void state.save({ threadContext })}
+        />
+      </Row>
+      <Row
         label="Sidebar widget"
-        labelFor="vm-widget-style"
+        labelFor="tv-widget-style"
         description="Detailed shows the thread name. Compact hides it."
       >
         <Select
-          id="vm-widget-style"
+          id="tv-widget-style"
           value={values.widgetStyle}
           options={WIDGET_STYLE_OPTIONS}
           disabled={locked}
@@ -483,11 +504,11 @@ export function VoiceBehaviorSettings(_props: PluginSettingsSectionProps) {
       </Row>
       <Row
         label="Messages to agent"
-        labelFor="vm-message-text"
+        labelFor="tv-message-text"
         description="Send the transcript or let the voice model rewrite it."
       >
         <Select
-          id="vm-message-text"
+          id="tv-message-text"
           value={values.messageText}
           options={MESSAGE_TEXT_OPTIONS}
           disabled={locked}
@@ -498,7 +519,7 @@ export function VoiceBehaviorSettings(_props: PluginSettingsSectionProps) {
         label="Tag spoken messages"
         labelId={tagLabel}
         inline
-        description="Add [Voice Mode] to the start of each spoken message."
+        description="Add [Thread Voice] to the start of each spoken message."
       >
         <Switch
           checked={values.prefixMessages}
@@ -547,8 +568,8 @@ export function connectionStatus(snapshot: VoiceSettingsSnapshot): ConnectionSta
   }
   return { tone: "warn", label: "Not configured", detail: connection.startsWith("plugin")
     ? "Enable a realtime connection plugin in bb settings."
-    : connection === "openai-api-key" ? "Add an OpenAI API key in Voice Mode settings."
-    : connection === "gemini-api-key" ? "Add a Gemini API key in Voice Mode settings." : SETUP_STEP };
+    : connection === "openai-api-key" ? "Add an OpenAI API key in Thread Voice settings."
+    : connection === "gemini-api-key" ? "Add a Gemini API key in Thread Voice settings." : SETUP_STEP };
 }
 
 /** How the API key shows for the current mode: in full, behind a row, as a leftover, or not at all. */
@@ -566,21 +587,8 @@ function ApiKeyRow({ state, snapshot, nested, gemini = false }: {
   const [draft, setDraft] = useState("");
   const saved = gemini ? snapshot.hasGeminiApiKey : snapshot.hasOpenaiApiKey;
   const label = gemini ? "Gemini API key" : "OpenAI API key";
-  const id = gemini ? "vm-gemini-api-key" : "vm-openai-api-key";
-  const badge = saved ? <span className="vm-settings-badge">Saved on host</span> : null;
-
-  if (snapshot.secretStorageMode === "legacy-settings") {
-    return (
-      <Row
-        label={label}
-        nested={nested}
-        inline
-        description="Set or clear the key in Configuration above."
-      >
-        {badge}
-      </Row>
-    );
-  }
+  const id = gemini ? "tv-gemini-api-key" : "tv-openai-api-key";
+  const badge = saved ? <span className="tv-settings-badge">Saved on host</span> : null;
 
   const submit = async () => {
     const apiKey = draft.trim();
@@ -599,10 +607,10 @@ function ApiKeyRow({ state, snapshot, nested, gemini = false }: {
           ? "Fallback only. Audio goes directly to OpenAI if the plugin fails."
           : "Stored on the bb host. Sent only to OpenAI."
       }
-      notes={badge ? <p className="vm-settings-note">{badge}</p> : null}
+      notes={badge ? <p className="tv-settings-note">{badge}</p> : null}
     >
       <form
-        className="vm-settings-key"
+        className="tv-settings-key"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -610,7 +618,7 @@ function ApiKeyRow({ state, snapshot, nested, gemini = false }: {
       >
         <input
           id={id}
-          className="vm-settings-input"
+          className="tv-settings-input"
           type="password"
           aria-describedby={`${id}-description`}
           autoComplete="off"
@@ -620,13 +628,13 @@ function ApiKeyRow({ state, snapshot, nested, gemini = false }: {
           disabled={state.saving}
           onChange={(event) => setDraft(event.target.value)}
         />
-        <button type="submit" className="vm-settings-btn vm-settings-btn--primary" disabled={state.saving || !draft.trim()}>
+        <button type="submit" className="tv-settings-btn tv-settings-btn--primary" disabled={state.saving || !draft.trim()}>
           {saved ? "Replace" : "Save"}
         </button>
         {saved ? (
           <button
             type="button"
-            className="vm-settings-btn"
+            className="tv-settings-btn"
             disabled={state.saving}
             onClick={() => void state.saveApiKey(null, gemini)}
           >
@@ -671,24 +679,23 @@ export function VoiceConnectionSettings(_props: PluginSettingsSectionProps) {
     options.push({ value: snapshot.connection, label: `${snapshot.connection.slice(7)} (unavailable)` });
   }
   const pluginsExpanded = pluginsOpen ?? (snapshot.connection === "plugin" && snapshot.detectedPlugins.length === 0);
-  const canRemove = snapshot.secretStorageMode === "file";
 
   return (
     <Card>
-      <div className="vm-settings-status" data-tone={status.tone} role="status">
-        <span className="vm-settings-status__dot" aria-hidden="true" />
-        <span className="vm-settings-status__label">{status.label}</span>
-        {status.detail ? <span className="vm-settings-status__detail">{status.detail}</span> : null}
+      <div className="tv-settings-status" data-tone={status.tone} role="status">
+        <span className="tv-settings-status__dot" aria-hidden="true" />
+        <span className="tv-settings-status__label">{status.label}</span>
+        {status.detail ? <span className="tv-settings-status__detail">{status.detail}</span> : null}
       </div>
       <SettingsErrors state={state} />
 
       <Row
         label="Connection mode"
-        labelFor="vm-connection"
+        labelFor="tv-connection"
         description={CONNECTION_DESCRIPTIONS[snapshot.connection] ?? "Uses only this plugin, even if it fails."}
       >
         <Select
-          id="vm-connection"
+          id="tv-connection"
           value={snapshot.connection}
           disabled={state.saving}
           options={options}
@@ -705,26 +712,24 @@ export function VoiceConnectionSettings(_props: PluginSettingsSectionProps) {
         />
       ) : null}
       {showKeyRow ? (
-        <div id={keyPanel} className="vm-settings-group">
+        <div id={keyPanel} className="tv-settings-group">
           <ApiKeyRow state={state} snapshot={snapshot} nested={keyMode === "collapsed"} />
         </div>
       ) : null}
       {keyMode === "unused" ? (
         <Row
           label="Saved OpenAI API key"
-          description={canRemove ? "Unused in plugin-only mode." : "Unused in plugin-only mode. Remove it in Configuration above."}
+          description="Unused in plugin-only mode."
           inline
         >
-          {canRemove ? (
-            <button
-              type="button"
-              className="vm-settings-btn"
-              disabled={state.saving}
-              onClick={() => void state.saveApiKey(null)}
-            >
-              Remove
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className="tv-settings-btn"
+            disabled={state.saving}
+            onClick={() => void state.saveApiKey(null)}
+          >
+            Remove
+          </button>
         </Row>
       ) : null}
 
@@ -733,15 +738,15 @@ export function VoiceConnectionSettings(_props: PluginSettingsSectionProps) {
           onToggle={() => setGeminiOpen(!geminiOpen)} />
       ) : null}
       {showGemini ? (
-        <div id={geminiPanel} className="vm-settings-group">
+        <div id={geminiPanel} className="tv-settings-group">
           <ApiKeyRow state={state} snapshot={snapshot} gemini
             nested={snapshot.connection === "auto" && Boolean(snapshot.detectedPlugins.length) && !snapshot.hasGeminiApiKey} />
         </div>
       ) : null}
       {snapshot.connection.startsWith("plugin") && snapshot.hasGeminiApiKey ? (
-        <Row label="Saved Gemini API key" inline description={canRemove ? "Unused in plugin-only mode." : "Remove it in Configuration above."}>
-          {canRemove ? <button type="button" className="vm-settings-btn" disabled={state.saving}
-            onClick={() => void state.saveApiKey(null, true)}>Remove</button> : null}
+        <Row label="Saved Gemini API key" inline description="Unused in plugin-only mode.">
+          <button type="button" className="tv-settings-btn" disabled={state.saving}
+            onClick={() => void state.saveApiKey(null, true)}>Remove</button>
         </Row>
       ) : null}
       {showPlugins ? (
@@ -822,21 +827,21 @@ export function VoiceModelSelectRow({
       nested={nested}
       notes={
         <>
-          {hint ? <p className="vm-settings-note">{hint}</p> : null}
+          {hint ? <p className="tv-settings-note">{hint}</p> : null}
           {presence.filtered ? (
-            <p className="vm-settings-note">
+            <p className="tv-settings-note">
               "{value}" is hidden by Latest models only. It continues to work until you pick another model.
             </p>
           ) : null}
           {presence.unavailable ? (
-            <p className="vm-settings-note vm-settings-note--error">
+            <p className="tv-settings-note tv-settings-note--error">
               Selected model "{value}" is not in the live catalog. Refresh or pick another.
             </p>
           ) : null}
         </>
       }
     >
-      <span className="vm-settings-select">
+      <span className="tv-settings-select">
         <select
           id={id}
           value={value}
@@ -869,8 +874,8 @@ export function VoiceModelSelectRow({
   );
 }
 
-export function VoiceModeModelSettings(_props: PluginSettingsSectionProps) {
-  const rpc = useRpc<typeof voiceModeRpcContract>();
+export function ThreadVoiceModelSettings(_props: PluginSettingsSectionProps) {
+  const rpc = useRpc<typeof threadVoiceRpcContract>();
   const [selection, setSelection] = useState<VoiceModelSelection | null>(null);
   const [family, setFamily] = useState<"gemini" | "openai" | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
@@ -1042,15 +1047,15 @@ export function VoiceModeModelSettings(_props: PluginSettingsSectionProps) {
 
   return (
     <Card>
-      <div className="vm-settings-toolbar">
-        <p className="vm-settings-toolbar__caption">
+      <div className="tv-settings-toolbar">
+        <p className="tv-settings-toolbar__caption">
           {loading
             ? "Loading live models..."
             : catalogError
               ? "Could not load all model lists."
               : "Live models from your connection."}
         </p>
-        <button type="button" className="vm-settings-btn" disabled={loading} onClick={() => reload(true)}>
+        <button type="button" className="tv-settings-btn" disabled={loading} onClick={() => reload(true)}>
           Refresh
         </button>
       </div>
@@ -1064,7 +1069,7 @@ export function VoiceModeModelSettings(_props: PluginSettingsSectionProps) {
       {saveError ? <Message tone="error">{saveError}</Message> : null}
 
       {geminiModels.length || (family === "gemini" && current.geminiModel) ? (
-        <VoiceModelSelectRow id="vm-gemini-model" label="Gemini Live model"
+        <VoiceModelSelectRow id="tv-gemini-model" label="Gemini Live model"
           description="Uses Gemini’s built-in transcription." value={geminiLiveChoice(current.geminiModel)}
           catalog={{ ...realtimeCatalog, models: geminiModels }} loading={loading} disabled={locked}
           emptyOptionLabel="Connection default" onChange={(geminiModel) => void save({ geminiModel })} />
@@ -1072,7 +1077,7 @@ export function VoiceModeModelSettings(_props: PluginSettingsSectionProps) {
       {family === "openai" ? (
         <>
           <VoiceModelSelectRow
-            id="vm-realtime-model"
+            id="tv-realtime-model"
             label="Realtime voice model"
             description="Overrides the connection plugin default when supported."
             value={current.realtimeModel}
@@ -1091,9 +1096,9 @@ export function VoiceModeModelSettings(_props: PluginSettingsSectionProps) {
             onToggle={() => setAdvancedPinned(!advancedOpen)}
           />
           {advancedOpen ? (
-            <div id={advancedPanel} className="vm-settings-group">
+            <div id={advancedPanel} className="tv-settings-group">
               <VoiceModelSelectRow
-                id="vm-transcribe-model"
+                id="tv-transcribe-model"
                 label="Input transcription model"
                 description="Converts speech to text in GPT-Realtime sessions."
                 hint={/^gpt-live/i.test(current.realtimeModel) ? "Ignored by GPT-Live models." : undefined}
@@ -1105,7 +1110,7 @@ export function VoiceModeModelSettings(_props: PluginSettingsSectionProps) {
                 onChange={(transcribeModel) => void save({ transcribeModel })}
               />
               <VoiceModelSelectRow
-                id="vm-delegation-model"
+                id="tv-delegation-model"
                 label="Delegation backend model"
                 description="Calls agent tools for GPT-Live."
                 hint={/^gpt-realtime/i.test(current.realtimeModel) ? "Only used by GPT-Live models." : undefined}

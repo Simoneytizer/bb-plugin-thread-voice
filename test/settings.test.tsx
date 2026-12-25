@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import * as contract from "../contract";
 import * as page from "../settings";
-import { VoiceBehaviorSettings, VoiceConnectionSettings, VoiceModeModelSettings, VoiceModelSelectRow } from "../settings";
+import { VoiceBehaviorSettings, VoiceConnectionSettings, ThreadVoiceModelSettings, VoiceModelSelectRow } from "../settings";
 
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   useRpc: () => ({ call: vi.fn(() => new Promise(() => {})) }),
@@ -13,7 +13,7 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
 
 
 describe("model settings before the live catalog loads", () => {
-  const html = renderToStaticMarkup(<VoiceModeModelSettings />);
+  const html = renderToStaticMarkup(<ThreadVoiceModelSettings />);
 
   it("does not guess a provider before loading the catalog", () => {
     expect(html).not.toContain("<select");
@@ -22,7 +22,7 @@ describe("model settings before the live catalog loads", () => {
 
   it("says the lists are loading, with Refresh disabled", () => {
     expect(html).toContain("Loading live models...");
-    expect(html).toMatch(/<button type="button" class="vm-settings-btn" disabled="">Refresh<\/button>/);
+    expect(html).toMatch(/<button type="button" class="tv-settings-btn" disabled="">Refresh<\/button>/);
   });
 });
 
@@ -33,7 +33,7 @@ describe("the other sections before their settings load", () => {
     expect(html).toContain('<option value="detailed" selected="">Detailed</option>');
     expect(html).toContain('<option value="verbatim" selected="">Verbatim</option>');
     expect(html).toMatch(/role="switch"[^>]*aria-checked="false"[^>]*disabled=""/);
-    expect(html.match(/<select[^>]*disabled=""/g)).toHaveLength(3);
+    expect(html.match(/<select[^>]*disabled=""/g)).toHaveLength(4);
   });
 
   it("draws no connection state it does not know yet", () => {
@@ -84,7 +84,7 @@ describe("VoiceModelSelectRow grouping and latestModelsOnly", () => {
   it("groups multiple providers by groupLabel or normalized vendor in server order and keeps the empty realtime option", () => {
     const html = renderToStaticMarkup(
       <VoiceModelSelectRow
-        id="vm-realtime-model"
+        id="tv-realtime-model"
         label="Realtime voice model"
         description="desc"
         value=""
@@ -114,7 +114,7 @@ describe("VoiceModelSelectRow grouping and latestModelsOnly", () => {
   it("omits optgroup when only one group is returned", () => {
     const html = renderToStaticMarkup(
       <VoiceModelSelectRow
-        id="vm-transcribe-model"
+        id="tv-transcribe-model"
         label="Input transcription model"
         description="desc"
         value="gpt-transcribe"
@@ -134,7 +134,7 @@ describe("VoiceModelSelectRow grouping and latestModelsOnly", () => {
   it("shows a calm muted note instead of a destructive error when latestModelsOnly hides a retained model", () => {
     const html = renderToStaticMarkup(
       <VoiceModelSelectRow
-        id="vm-transcribe-model"
+        id="tv-transcribe-model"
         label="Input transcription model"
         description="desc"
         value="gpt-4o-mini-transcribe"
@@ -149,14 +149,14 @@ describe("VoiceModelSelectRow grouping and latestModelsOnly", () => {
     );
     expect(html).toContain("gpt-4o-mini-transcribe (hidden by filter)");
     expect(html).toContain("hidden by Latest models only");
-    expect(html).not.toContain("vm-settings-note--error");
+    expect(html).not.toContain("tv-settings-note--error");
     expect(html).not.toContain("not in the live catalog");
   });
 
   it("shows a destructive error when a missing retained model is not filtered by latestModelsOnly", () => {
     const html = renderToStaticMarkup(
       <VoiceModelSelectRow
-        id="vm-transcribe-model"
+        id="tv-transcribe-model"
         label="Input transcription model"
         description="desc"
         value="gpt-4o-mini-transcribe"
@@ -171,14 +171,14 @@ describe("VoiceModelSelectRow grouping and latestModelsOnly", () => {
     );
     expect(html).toContain("gpt-4o-mini-transcribe (not in live catalog)");
     expect(html).toContain(
-      '<p class="vm-settings-note vm-settings-note--error">Selected model &quot;gpt-4o-mini-transcribe&quot; is not in the live catalog.',
+      '<p class="tv-settings-note tv-settings-note--error">Selected model &quot;gpt-4o-mini-transcribe&quot; is not in the live catalog.',
     );
   });
 
   it("adds a quiet hint about when the picker applies", () => {
     const html = renderToStaticMarkup(
       <VoiceModelSelectRow
-        id="vm-transcribe-model"
+        id="tv-transcribe-model"
         label="Input transcription model"
         description="desc"
         hint="Ignored by GPT-Live models."
@@ -190,8 +190,8 @@ describe("VoiceModelSelectRow grouping and latestModelsOnly", () => {
         onChange={() => {}}
       />,
     );
-    expect(html).toContain('<p class="vm-settings-note">Ignored by GPT-Live models.</p>');
-    expect(html).toContain("vm-settings-row--nested");
+    expect(html).toContain('<p class="tv-settings-note">Ignored by GPT-Live models.</p>');
+    expect(html).toContain("tv-settings-row--nested");
   });
 
   it("imports contract as types only in settings.tsx", () => {

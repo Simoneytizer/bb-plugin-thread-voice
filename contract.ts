@@ -27,10 +27,16 @@ export const CONNECTIONS = ["auto", "plugin", "openai-api-key", "gemini-api-key"
 export const ConnectionMode = z.union([z.enum(CONNECTIONS), z.templateLiteral(["plugin:", z.string().regex(/[a-zA-Z0-9@._/-]+/)])]);
 export const WIDGET_STYLES = ["detailed", "compact"] as const;
 export const MESSAGE_TEXTS = ["verbatim", "rewritten"] as const;
-/** Where each API key lives: a 0600 file of the plugin's own, or bb's secret setting on hosts without one. */
-export const SECRET_STORAGE_MODES = ["file", "legacy-settings"] as const;
+/** How much of the thread the voice model gets, and the token budget that goes with it. */
+export const THREAD_CONTEXTS = ["latest", "10k", "30k", "60k"] as const;
+export const THREAD_CONTEXT_TOKENS: Record<(typeof THREAD_CONTEXTS)[number], number> = {
+  latest: 0,
+  "10k": 10_000,
+  "30k": 30_000,
+  "60k": 60_000,
+};
 
-/** Everything in Voice Mode's settings except the API key and the model picks. */
+/** Everything in Thread Voice's settings except the API key and the model picks. */
 export const VoiceSettingsSchema = z.object({
   connection: ConnectionMode,
   geminiVoice: z.enum(GEMINI_VOICES).optional(),
@@ -38,6 +44,7 @@ export const VoiceSettingsSchema = z.object({
   widgetStyle: z.enum(WIDGET_STYLES),
   messageText: z.enum(MESSAGE_TEXTS),
   prefixMessages: z.boolean(),
+  threadContext: z.enum(THREAD_CONTEXTS),
 });
 export type VoiceSettings = z.infer<typeof VoiceSettingsSchema>;
 
@@ -47,6 +54,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   widgetStyle: "detailed",
   messageText: "verbatim",
   prefixMessages: false,
+  threadContext: "30k",
 };
 
 /** What the settings page reads. The API key itself never leaves the backend. */
@@ -55,22 +63,21 @@ export const VoiceSettingsSnapshotSchema = VoiceSettingsSchema.extend({
   hasGeminiApiKey: z.boolean(),
   nextStep: z.string().optional(),
   family: z.enum(["gemini", "openai"]).optional(),
-  secretStorageMode: z.enum(SECRET_STORAGE_MODES),
   /** Installed plugins that publish a `realtimeConnection` rpc, in automatic selection order. */
   detectedPlugins: z.array(z.object({ pluginId: z.string() })),
 });
 export type VoiceSettingsSnapshot = z.infer<typeof VoiceSettingsSnapshotSchema>;
 
-export const DEFAULT_REALTIME_MODEL = "gpt-realtime-2";
+export const DEFAULT_REALTIME_MODEL = "gpt-realtime-2.1";
 export const DEFAULT_TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe";
 
-export const MODEL_SETTINGS_CHANNEL = "voice-mode:model-settings";
+export const MODEL_SETTINGS_CHANNEL = "thread-voice:model-settings";
 /** Fires when any setting below changes, with a timestamp and never a value. */
-export const SETTINGS_CHANNEL = "voice-mode:settings";
+export const SETTINGS_CHANNEL = "thread-voice:settings";
 /** Fires when the connection mode or the API key changes; the model lists depend on both. */
-export const CONNECTION_SETTINGS_CHANNEL = "voice-mode:connection-settings";
+export const CONNECTION_SETTINGS_CHANNEL = "thread-voice:connection-settings";
 
-export const voiceModeRpcContract = defineRpcContract({
+export const threadVoiceRpcContract = defineRpcContract({
   "models.list": {
     input: z
       .object({

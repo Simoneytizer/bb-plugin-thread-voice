@@ -115,7 +115,7 @@ export function mountSidebarSlot(onSlot: (slot: HTMLElement | null) => void): ()
     }
     if (current) return placeSidebarSlot(body, current);
     current = document.createElement("div");
-    current.setAttribute("data-voice-mode-sidebar-slot", "");
+    current.setAttribute("data-thread-voice-sidebar-slot", "");
     placeSidebarSlot(body, current);
     onSlot(current);
   }

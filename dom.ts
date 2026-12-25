@@ -1,4 +1,4 @@
-// What Voice Mode knows about bb's DOM, kept apart from React so it can be
+// What Thread Voice knows about bb's DOM, kept apart from React so it can be
 // tested against real markup. bb's composer is a plugin (`builtin:composer`),
 // swappable under Settings → Appearance → Composer, so these markers belong to
 // that plugin rather than to a stable bb API.

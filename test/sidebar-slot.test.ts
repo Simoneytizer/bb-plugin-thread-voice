@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isUsableSidebarBody, mountSidebarSlot, placeSidebarSlot } from "../sidebar-slot";
 
 const BODY = '[data-testid="app-sidebar-body"]';
-const SLOT = "[data-voice-mode-sidebar-slot]";
+const SLOT = "[data-thread-voice-sidebar-slot]";
 
 /** jsdom lays nothing out: give elements the box bb's CSS would. */
 const boxes = new WeakMap<Element, { left: number; width: number }>();

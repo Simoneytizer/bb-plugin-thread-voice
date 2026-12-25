@@ -1,4 +1,4 @@
-// Voice Mode frontend, modeled on Codex: when the thread composer is empty the
+// Thread Voice frontend, modeled on Codex: when the thread composer is empty the
 // send button becomes a waveform button ("Start new voice chat"). Typing brings
 // the send arrow back; once the message is sent and the box is empty again, the
 // waveform returns. While live, a pill (level waveform, status, mute, end)
@@ -25,7 +25,7 @@ import {
 import { confirmationSession, isLive, sessionFor, stopAllSessions, subscribeAll, undockedSession, type Phase, type VoiceSession, type VoiceState } from "./session";
 import { SETUP_STEP } from "./voice-options";
 import { composerCanStart } from "./compact-hosts";
-import type { VoiceSettings, voiceModeRpcContract } from "./contract";
+import type { VoiceSettings, threadVoiceRpcContract } from "./contract";
 import { MIC_BUTTON_SELECTOR, afterNextPaint, compactComposerForms } from "./dom";
 import { LevelWave } from "./level-wave";
 import { mountSidebarSlot } from "./sidebar-slot";
@@ -34,20 +34,20 @@ import {
   SETTINGS_CHANNEL,
   VoiceBehaviorSettings,
   VoiceConnectionSettings,
-  VoiceModeModelSettings,
+  ThreadVoiceModelSettings,
 } from "./settings";
 import "./app.css";
 
 const LABELS: Record<Phase, string> = {
-  off: "Voice mode",
+  off: "Thread Voice",
   connecting: "Connecting…",
   listening: "Listening",
   speaking: "Speaking",
-  error: "Voice mode error",
+  error: "Thread Voice error",
 };
 
 function voiceLabel({ phase, muted, caption, agentStatus: agent, notice }: VoiceState) {
-  if (phase === "error") return caption === SETUP_STEP ? "Add a key in Voice Mode settings" : caption || "Voice error";
+  if (phase === "error") return caption === SETUP_STEP ? "Add a key in Thread Voice settings" : caption || "Voice error";
   if (notice === "send_failed") return "Send failed. Try again";
   if (agent === "waiting for you") return "Answer in bb";
   if (agent === "error") return "Agent failed";
@@ -65,9 +65,9 @@ const SUBMIT_GROUP_SELECTOR = "[data-promptbox-submit-group]";
 /** How long to wait for bb's send group before falling back to the action slot. */
 const FALLBACK_AFTER_MS = 1500;
 /** Set on the composer form while the waveform button replaces bb's send button. */
-const VOICE_SEND_ATTR = "data-voice-mode-send";
+const VOICE_SEND_ATTR = "data-thread-voice-send";
 /** Set on the composer form while the voice pill replaces bb's mic. */
-const LIVE_ATTR = "data-voice-mode-live";
+const LIVE_ATTR = "data-thread-voice-live";
 
 function useVoiceState(session: VoiceSession) {
   return useSyncExternalStore(session.subscribe, session.getState);
@@ -283,11 +283,11 @@ function VoicePill({
   return (
     <div
       ref={pill}
-      data-voice-mode-pill=""
+      data-thread-voice-pill=""
       data-phase={phase}
       data-muted={muted}
       className={cn(
-        "voice-mode-pill inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-border/60 bg-state-hover pl-2.5 pr-1",
+        "thread-voice-pill inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-border/60 bg-state-hover pl-2.5 pr-1",
         phase === "error"
           ? "text-destructive"
           : muted && micActive
@@ -306,7 +306,7 @@ function VoicePill({
           type="button"
           aria-label={muted ? "Unmute microphone" : "Mute microphone"}
           aria-pressed={muted}
-          title={muted ? "Unmute microphone" : "Mute microphone (voice mode stays on)"}
+          title={muted ? "Unmute microphone" : "Mute microphone (voice chat stays on)"}
           onClick={() => session.setMuted(!muted)}
           className={muted ? `${PILL_BUTTON} bg-background text-red-500` : PILL_BUTTON_IDLE}
         >
@@ -315,8 +315,8 @@ function VoicePill({
       ) : null}
       <button
         type="button"
-        aria-label={phase === "error" ? "Dismiss voice mode error" : "End voice mode"}
-        title={phase === "error" ? caption || "Dismiss" : "End voice mode"}
+        aria-label={phase === "error" ? "Dismiss voice chat error" : "End voice chat"}
+        title={phase === "error" ? caption || "Dismiss" : "End voice chat"}
         onClick={() => void (phase === "error" ? session.dismissError() : session.stop())}
         className={PILL_BUTTON_IDLE}
       >
@@ -461,7 +461,7 @@ function StartVoiceButton({ session, docked }: { session: VoiceSession; docked: 
   const [settled, setSettled] = useState(false);
   useEffect(() => afterNextPaint(() => setSettled(true)), []);
   return (
-    <span className="voice-mode-start ml-1 inline-flex" data-tip="Start new voice chat">
+    <span className="thread-voice-start ml-1 inline-flex" data-tip="Start new voice chat">
       <button
         ref={ref}
         type="button"
@@ -538,7 +538,7 @@ function ThreadComposerVoice({
     const start = anchor.current;
     if (!start) return;
     const portal = document.createElement("span");
-    portal.className = "voice-mode-host";
+    portal.className = "thread-voice-host";
     let frame = 0;
     let composerRoot: HTMLElement | null = null;
     let observer: MutationObserver | null = null;
@@ -650,7 +650,7 @@ function useSidebarSlot(enabled: boolean): HTMLElement | null {
  * `isLoading` is true only until the first read answers or fails.
  */
 function useWidgetStyle(): { widgetStyle: VoiceSettings["widgetStyle"] | undefined; isLoading: boolean } {
-  const rpc = useRpc<typeof voiceModeRpcContract>();
+  const rpc = useRpc<typeof threadVoiceRpcContract>();
   const [widgetStyle, setWidgetStyle] = useState<VoiceSettings["widgetStyle"]>();
   const [isLoading, setIsLoading] = useState(true);
   // The latest read; an older one that answers late is dropped.
@@ -687,12 +687,12 @@ function ConfirmationBar({ session }: { session: VoiceSession }) {
   const { name, message, heard, id } = confirmation;
   const action = name === "send_to_agent" ? "Send to agent" : name === "stop_agent" ? "Stop agent" : "Check agent status";
   return (
-    <section className="voice-mode-confirm" aria-label="Voice Mode confirmation">
-      <div role="status" aria-atomic="true" className="voice-mode-confirm__copy">
+    <section className="thread-voice-confirm" aria-label="Thread Voice confirmation">
+      <div role="status" aria-atomic="true" className="thread-voice-confirm__copy">
         <strong>{action} · <ThreadTitle threadId={session.threadId} /></strong>
         <div tabIndex={0} key={id}>{name === "send_to_agent" ? message : heard}</div>
       </div>
-      <div className="voice-mode-confirm__actions" key={id}>
+      <div className="thread-voice-confirm__actions" key={id}>
         <button type="button" onClick={() => session.decide("CANCEL", id)}>Cancel</button>
         <button type="button" onClick={() => session.decide("CONFIRM", id)}>Confirm</button>
       </div>
@@ -762,7 +762,7 @@ function FloatingPill({
           type="button"
           aria-label={muted ? "Unmute microphone" : "Mute microphone"}
           aria-pressed={muted}
-          title={muted ? "Unmute microphone" : "Mute microphone (voice mode stays on)"}
+          title={muted ? "Unmute microphone" : "Mute microphone (voice chat stays on)"}
           onClick={() => session.setMuted(!muted)}
           className={muted ? `${DOCK_BUTTON} bg-state-hover text-red-500` : DOCK_BUTTON_IDLE}
         >
@@ -771,8 +771,8 @@ function FloatingPill({
       ) : null}
       <button
         type="button"
-        aria-label={failed ? "Dismiss voice mode error" : "End voice mode"}
-        title={failed ? "Dismiss" : "End voice mode"}
+        aria-label={failed ? "Dismiss voice chat error" : "End voice chat"}
+        title={failed ? "Dismiss" : "End voice chat"}
         onClick={() => void (failed ? session.dismissError() : session.stop())}
         className={DOCK_BUTTON_IDLE}
       >
@@ -783,11 +783,11 @@ function FloatingPill({
   );
   return (
     <div
-      data-voice-mode-floating=""
+      data-thread-voice-floating=""
       data-phase={phase}
       data-style={detailed ? "detailed" : "compact"}
       className={cn(
-        "voice-mode-floating border border-border/60 bg-background",
+        "thread-voice-floating border border-border/60 bg-background",
         detailed ? "flex flex-col rounded-xl p-1" : "inline-flex h-10 items-center gap-1 rounded-full px-1",
         placement === "sidebar" ? "w-full" : "fixed bottom-4 left-4 z-50 max-w-72 shadow-lg",
         failed
@@ -807,7 +807,7 @@ function FloatingPill({
             aria-label="Back to the voice chat's thread"
             title="Back to the voice chat's thread"
             onClick={() => navigate.toThread(session.threadId)}
-            className="voice-mode-back-row flex w-full min-w-0 items-center gap-1 rounded-lg pr-2 text-left transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="thread-voice-back-row flex w-full min-w-0 items-center gap-1 rounded-lg pr-2 text-left transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             <span className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground">
               <Glyph name="return" className="size-5" />
@@ -830,13 +830,13 @@ function FloatingPill({
 
 export default definePluginApp((app) => {
   app.composer.customize({
-    id: "voice-mode",
+    id: "thread-voice",
     scopes: ["thread"],
-    actions: [{ id: "voice-mode", component: ComposerVoice }],
+    actions: [{ id: "thread-voice", component: ComposerVoice }],
   });
 
   app.composer.experimental_registerCommand({
-    id: "toggle-voice-mode",
+    id: "toggle-thread-voice",
     title: "Start or end voice chat",
     // Codex's binding. Rebind or clear it in Settings → Keyboard.
     defaultShortcut: { key: "v", control: true, shift: true },
@@ -848,19 +848,19 @@ export default definePluginApp((app) => {
   });
 
   app.slots.experimental_appOverlay({
-    id: "voice-mode-confirmation",
+    id: "thread-voice-confirmation",
     component: ConfirmationOverlay,
   });
 
   app.slots.experimental_appOverlay({
-    id: "voice-mode-floating",
+    id: "thread-voice-floating",
     component: FloatingVoice,
   });
 
   // bb's compact composer renders no plugin action slot, so the start control
   // needs a host that is always mounted (see CompactVoiceButtons).
   app.slots.experimental_appOverlay({
-    id: "voice-mode-compact",
+    id: "thread-voice-compact",
     component: CompactVoiceButtons,
   });
 
@@ -878,13 +878,13 @@ export default definePluginApp((app) => {
   });
 
   app.slots.settingsSection({
-    id: "voice-models",
+    id: "thread-voicels",
     title: "Models",
-    component: VoiceModeModelSettings,
+    component: ThreadVoiceModelSettings,
   });
 
   app.contentScripts.register({
-    id: "voice-mode-cleanup",
+    id: "thread-voice-cleanup",
     mount() {
       return () => void stopAllSessions();
     },

@@ -2,7 +2,7 @@ import { experimental_PluginRpcCallError } from "@get-bb/plugin-sdk";
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import plugin from "../server";
+import { loadPlugin } from "./host";
 
 const THREAD = "thr_test123";
 const CONNECTION_PLUGIN = "realtime-provider";
@@ -93,8 +93,7 @@ interface SessionOptions {
 /** A loaded plugin with its model picks saved, and no voice session open yet. */
 async function createHost(options: SessionOptions) {
   const { bb, harness } = createFakePluginHost({
-    pluginId: "voice-mode",
-    settings: options.settings ?? {},
+    pluginId: "thread-voice",
     sdk: {
       threads: {
         get: async () => ({ status: "idle", title: "Fix the build", ...options.thread }),
@@ -162,7 +161,7 @@ async function createHost(options: SessionOptions) {
       },
     } as never,
   });
-  await plugin(bb);
+  await loadPlugin(bb, options.settings);
   if (!options.retainedDefaults) {
     await harness.callRpc("modelSettings.set", {
       realtimeModel: options.realtimeModel ?? (options.connectionPlugin ? "" : "live-realtime-model"),
@@ -180,37 +179,6 @@ async function startSession(options: SessionOptions) {
   const toBrowser = () => browser.sent.map((m) => JSON.parse(String(m)) as Record<string, unknown>);
   return { harness, browser, toBrowser, bb };
 }
-
-describe("legacy realtime model migration", () => {
-  it.each([undefined, "gpt-realtime-2"])("does not write a picker for %s", async (model) => {
-    const { bb, harness } = createFakePluginHost({ settings: model ? { model } : {} });
-    await plugin(bb);
-    expect(await bb.storage.kv.get("modelSelection")).toBeUndefined();
-    expect(await bb.storage.kv.get("modelSelection:legacy-settings-migrated")).toBe(true);
-    await harness.lifecycle.dispose();
-  });
-
-  it("copies a custom model and leaves a cleared picker alone on reload", async () => {
-    const { bb, harness } = createFakePluginHost({ settings: { model: "gpt-realtime-mini" } });
-    await plugin(bb);
-    expect(await bb.storage.kv.get("modelSelection")).toEqual({ realtimeModel: "gpt-realtime-mini" });
-    await bb.storage.kv.delete("modelSelection");
-    const reloaded = await harness.lifecycle.reload(plugin);
-    expect(await reloaded.bb.storage.kv.get("modelSelection")).toBeUndefined();
-    expect(await reloaded.harness.behavior.callRpc("modelSettings.get", null)).toMatchObject({ realtimeModel: "" });
-    await reloaded.harness.lifecycle.dispose();
-  });
-
-  it("preserves a saved picker even if only transcription is configured", async () => {
-    const { bb, harness } = createFakePluginHost({ settings: { model: "gpt-realtime" } });
-    const picked = { realtimeModel: "", transcribeModel: "whisper-1" };
-    await bb.storage.kv.set("modelSelection", picked);
-    await plugin(bb);
-    expect(await bb.storage.kv.get("modelSelection")).toEqual(picked);
-    expect(await bb.storage.kv.get("modelSelection:legacy-settings-migrated")).toBe(true);
-    await harness.lifecycle.dispose();
-  });
-});
 
 describe("connection", () => {
   it("uses the OpenAI API key and picked model when no plugin provides a connection", async () => {
@@ -293,19 +261,19 @@ describe("connection", () => {
     expect(FakeUpstream.last!.url).toBe("wss://api.openai.com/v1/realtime?model=live-realtime-model");
   });
 
-  it("keeps gpt-realtime-2 for API key connections, gpt-4o-mini-transcribe, and marin until overridden", async () => {
+  it("uses gpt-realtime-2.1 for API key connections, gpt-4o-mini-transcribe, and marin until overridden", async () => {
     const { harness, toBrowser } = await startSession({
       settings: { openaiApiKey: "sk-test" },
       retainedDefaults: true,
     });
-    expect(harness.registrations.settingsDescriptors.voice).toMatchObject({ default: "marin" });
+    expect(await harness.callRpc("settings.get", null)).toMatchObject({ voice: "marin" });
     expect(await harness.callRpc("modelSettings.get", null)).toEqual({
       realtimeModel: "",
       transcribeModel: "gpt-4o-mini-transcribe",
       delegationModel: "",
     });
     const upstream = FakeUpstream.last!;
-    expect(upstream.url).toBe("wss://api.openai.com/v1/realtime?model=gpt-realtime-2");
+    expect(upstream.url).toBe("wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1");
     upstream.open();
     const [update] = upstream.ofType("session.update") as { session: Record<string, any> }[];
     expect(update!.session.audio.input.transcription).toEqual({ model: "gpt-4o-mini-transcribe" });
@@ -394,7 +362,7 @@ describe("connection", () => {
 
   it.each([true, false])("never substitutes a different plugin's catalog (connector installed: %s)",
     async (connectionPlugin) => {
-      const catalogPlugins = ["voice-mode", "catalog-provider"];
+      const catalogPlugins = ["thread-voice", "catalog-provider"];
       const { harness } = await startSession({ connectionPlugin, catalogPlugins });
       await expect(harness.callRpc("models.list", { scope: "realtime" })).rejects.toThrow();
       expect(harness.sdk.callsTo("plugins.callRpc").some(([call]) =>
@@ -403,7 +371,7 @@ describe("connection", () => {
   );
 
   it("uses its own connector catalog even when it is not the first list", async () => {
-    const catalogPlugins = ["voice-mode", "other", CONNECTION_PLUGIN];
+    const catalogPlugins = ["thread-voice", "other", CONNECTION_PLUGIN];
     const { harness } = await startSession({ connectionPlugin: true, catalogPlugins, omitCatalogMetadata: true });
     expect(await harness.callRpc("models.list", { scope: "realtime" })).toEqual({
       models: [{ id: "live-realtime-model", name: "live-realtime-model", vendor: "openai" }],
@@ -492,7 +460,7 @@ describe("connection", () => {
   it.each([
     ["auto", true, missingCatalog],
     ["plugin", true, missingCatalog],
-    ["auto", false, "Add an OpenAI or Gemini API key in Voice Mode settings."],
+    ["auto", false, "Add an OpenAI or Gemini API key in Thread Voice settings."],
     ["plugin", false, "Enable your selected voice connector."],
   ] as const)(
     "gives generic catalog setup guidance in %s mode with connection installed: %s",
@@ -638,14 +606,14 @@ describe("session", () => {
     ]);
   });
 
-  it("marks spoken messages with [Voice Mode] only when the setting is on", async () => {
+  it("marks spoken messages with [Thread Voice] only when the setting is on", async () => {
     const { harness, upstream } = await liveSession({ prefixMessages: true });
     say(upstream, "u1", "Run the tests");
     upstream.emit({ type: "response.function_call_arguments.done", call_id: "c", name: "send_to_agent", arguments: "{}" });
     await flush();
     await flush();
     expect(harness.sdk.callsTo("threads.send")[0]?.[0]).toMatchObject({
-      input: [{ type: "text", text: "[Voice Mode] Run the tests" }],
+      input: [{ type: "text", text: "[Thread Voice] Run the tests" }],
     });
   });
 
@@ -885,16 +853,16 @@ describe("teardown", () => {
 });
 
 describe("settings changes", () => {
-  const CHANNEL = "voice-mode:connection-settings";
+  const CHANNEL = "thread-voice:connection-settings";
   const signals = (harness: Awaited<ReturnType<typeof createHost>>["harness"]) =>
     harness.realtimeSignals.filter((signal) => signal.channel === CHANNEL);
 
   it("tells the settings page when the connection or the API key changes, never what the key is", async () => {
     const { harness } = await createHost({ settings: { openaiApiKey: "sk-old" } });
     expect(signals(harness)).toHaveLength(0);
-    await harness.setSettings({ openaiApiKey: "sk-new-secret" });
+    await harness.callRpc("apiKey.set", { apiKey: "sk-new-secret" });
     expect(signals(harness)).toHaveLength(1);
-    await harness.setSettings({ connection: "plugin" });
+    await harness.callRpc("settings.set", { connection: "plugin" });
     // The connection is saved to plugin storage first, then announced.
     await flush();
     expect(signals(harness)).toHaveLength(2);
@@ -903,7 +871,7 @@ describe("settings changes", () => {
 
   it("stays quiet for settings the model lists do not depend on", async () => {
     const { harness } = await createHost({});
-    await harness.setSettings({ voice: "cedar", widgetStyle: "compact" });
+    await harness.callRpc("settings.set", { voice: "cedar", widgetStyle: "compact" });
     await flush();
     expect(signals(harness)).toHaveLength(0);
   });
@@ -1326,7 +1294,7 @@ describe("agent turns", () => {
       FakeUpstream.last!.onerror?.();
       await flush();
       expect(harness.sdk.callsTo("plugins.callRpc")).toHaveLength(3);
-      expect(toBrowser()[0]).toMatchObject({ type: "ERROR", message: "Check your OpenAI key in Voice Mode settings." });
+      expect(toBrowser()[0]).toMatchObject({ type: "ERROR", message: "Check your OpenAI key in Thread Voice settings." });
     } else {
       expect(FakeUpstream.last).toBe(first);
       expect(toBrowser()[0]).toMatchObject({ type: "ERROR", message: expect.stringMatching(/Check the voice connector/) });

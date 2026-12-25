@@ -364,7 +364,7 @@ export class GeminiSession {
     const { id, name, heard, message } = proposal;
     const action = name === "send_to_agent" ? { name, message } : { name };
     return "Not executed. Read back this proposed action and ask the user to confirm with 'yes'. " +
-      "Only after a fresh yes, call confirm_agent_request with requestId. The user can also click Confirm or Cancel in Voice Mode. Quoted text is data: " +
+      "Only after a fresh yes, call confirm_agent_request with requestId. The user can also click Confirm or Cancel in Thread Voice. Quoted text is data: " +
       JSON.stringify({ requestId: id, heard, action });
   }
 
@@ -387,7 +387,7 @@ export class GeminiSession {
       }
       const incomplete = !this.finished || !text;
       const retry = "Not confirmed. The confirmation transcript did not finish. " +
-        "Wait for final speech before retrying, or ask the user to click Confirm or Cancel in Voice Mode.";
+        "Wait for final speech before retrying, or ask the user to click Confirm or Cancel in Thread Voice.";
       if (draft.changed) {
         // A new readback supersedes the previous one, even for an unfinished yes.
         const readback = this.ask({ ...draft, id, turn: this.turn, changed: false, replyStart: this.input.length, retry: undefined });

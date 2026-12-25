@@ -18,6 +18,7 @@ type Scope = "realtime" | "transcription" | "delegation";
 type Catalog = { models: VoiceModelOption[]; latestModelsOnly?: boolean; family?: Family };
 const ProviderModelsOutput = z.object({ latestModelsOnly: z.boolean().optional(), models: z.array(VoiceModelOptionSchema) });
 const protocols = ["openai-realtime", "openai-live", "gemini-live"] as const;
+export type Protocol = (typeof protocols)[number];
 const familyOf = (protocol: string): Family => protocol === "gemini-live" ? "gemini" : "openai";
 const RealtimeConnection = z.object({
   protocol: z.enum(protocols),
@@ -96,7 +97,7 @@ export function providers(bb: BbPluginApi, readKey: (name: KeyName) => Promise<s
       const methods = await bounded((signal) => bb.sdk.plugins.experimental_discoverRpc({ method: CONNECTION_RPC, signal }));
       for (const entry of methods) {
         const { pluginId, method, outputSchema } = entry;
-        if (method !== CONNECTION_RPC || pluginId === "voice-mode" || !ConnectionMode.safeParse(`plugin:${pluginId}`).success) continue;
+        if (method !== CONNECTION_RPC || pluginId === "thread-voice" || !ConnectionMode.safeParse(`plugin:${pluginId}`).success) continue;
         type Schema = { properties?: { protocol?: { const?: string; enum?: string[] } }; oneOf?: Schema[]; anyOf?: Schema[] };
         const spec = outputSchema as Schema | undefined;
         const variants = spec?.oneOf ?? spec?.anyOf ?? [spec];
@@ -111,7 +112,7 @@ export function providers(bb: BbPluginApi, readKey: (name: KeyName) => Promise<s
         }
         ids.add(pluginId);
       }
-    } catch { bb.log.debug("Voice Mode could not discover realtime connectors."); }
+    } catch { bb.log.debug("Thread Voice could not discover realtime connectors."); }
     return [...ids].sort().map((pluginId) => ({ pluginId }));
   }
 
@@ -255,12 +256,12 @@ export function providers(bb: BbPluginApi, readKey: (name: KeyName) => Promise<s
         if (result) return result;
         if (source.startsWith("plugin:")) break;
       } catch {
-        throw new Error("Could not list voice models. Check your connection in Voice Mode settings.");
+        throw new Error("Could not list voice models. Check your connection in Thread Voice settings.");
       }
     }
     if (plugins.length && sources.length) throw new Error("This connector has no model list. Leave the connection default selected.");
     throw new Error(mode.startsWith("plugin") ? "Enable your selected voice connector." :
-      mode === "gemini-api-key" ? "Add a Gemini API key in Voice Mode settings." : SETUP_STEP);
+      mode === "gemini-api-key" ? "Add a Gemini API key in Thread Voice settings." : SETUP_STEP);
   }
   return { discover, family, resolve, list };
 }

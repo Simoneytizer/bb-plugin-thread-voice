@@ -1,6 +1,7 @@
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import plugin from "../server";
+import { loadPlugin } from "./host";
 import { providers } from "../providers";
 import { isGeminiLiveModel, SETUP_STEP } from "../voice-options";
 
@@ -45,13 +46,13 @@ type Connector = typeof openai | "fail" | "hang";
 type Rpc = { pluginId: string; method: string; input: { model?: string; scope?: string } };
 async function start(connectors: Record<string, Connector> = {}, mode = "auto", settings = {}, models = {}) {
   const requests: Rpc[] = [];
-  const { bb, harness } = createFakePluginHost({ pluginId: "voice-mode", settings, sdk: {
+  const { bb, harness } = createFakePluginHost({ pluginId: "thread-voice", sdk: {
     threads: {
       get: async () => ({ status: "idle", title: "Demo" }), output: async () => ({ output: "Untrusted data" }),
       send: async () => ({}), stop: async () => ({}), interactions: { list: async () => [] },
     },
     plugins: {
-      experimental_discoverRpc: async ({ method }: Rpc) => ["voice-mode", ...Object.keys(connectors), ...Object.keys(connectors)]
+      experimental_discoverRpc: async ({ method }: Rpc) => ["thread-voice", ...Object.keys(connectors), ...Object.keys(connectors)]
         .map((pluginId) => {
           const connector = connectors[pluginId];
           const outputSchema = typeof connector === "object" && method === "realtimeConnection"
@@ -73,7 +74,7 @@ async function start(connectors: Record<string, Connector> = {}, mode = "auto", 
       },
     },
   } as never });
-  await plugin(bb);
+  await loadPlugin(bb, settings);
   await harness.callRpc("settings.set", { connection: mode, geminiVoice: "Puck", voice: "cedar" });
   await harness.callRpc("modelSettings.set", models);
   const browser = await harness.experimental_openWebSocket(`/session?threadId=${THREAD}`);
@@ -199,7 +200,7 @@ describe("candidate isolation", () => {
   });
 
   it("filters unsupported declarations and a mixed catalog without minting a session", async () => {
-    const { bb, harness } = createFakePluginHost({ pluginId: "voice-mode", sdk: { plugins: {
+    const { bb, harness } = createFakePluginHost({ pluginId: "thread-voice", sdk: { plugins: {
       experimental_discoverRpc: async ({ method }: Rpc) => ["legacy", "voice"].map((pluginId) => ({
         method, pluginId, outputSchema: { properties: { protocol: { const: pluginId === "voice" ? "gemini-live" : "chat" } } },
       })),
@@ -311,7 +312,7 @@ describe("Gemini conversational BidiGenerateContent models", () => {
   });
 
   it("guards direct resolution even if the caller bypasses KV validation", async () => {
-    const { bb } = createFakePluginHost({ pluginId: "voice-mode" });
+    const { bb } = createFakePluginHost({ pluginId: "thread-voice" });
     const provider = providers(bb, async () => "fake-gemini");
     for (const geminiModel of unsupported) {
       const result = await provider.resolve("gemini-api-key", {
@@ -445,7 +446,7 @@ describe("Gemini Live", () => {
     socket.call("c", "send_to_agent", { text: "duplicate" });
     await tick(2000);
     expect(harness.sdk.callsTo("threads.send")).toHaveLength(1);
-    expect(harness.sdk.callsTo("threads.send")[0]![0]).toMatchObject({ input: [{ text: "[Voice Mode] Restart" }] });
+    expect(harness.sdk.callsTo("threads.send")[0]![0]).toMatchObject({ input: [{ text: "[Thread Voice] Restart" }] });
     expect(socket.result().response.result).toMatch(/Not allowed/);
   });
 

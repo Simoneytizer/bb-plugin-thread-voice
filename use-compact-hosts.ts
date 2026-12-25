@@ -23,7 +23,7 @@ const warned = new Set<string>();
 function warnOnce(message: string, detail?: unknown) {
   if (warned.has(message)) return;
   warned.add(message);
-  console.warn(`[voice-mode] ${message}`, detail ?? "");
+  console.warn(`[thread-voice] ${message}`, detail ?? "");
 }
 
 /**
@@ -35,15 +35,15 @@ function warnUnhostedComposers(compact: number, formCount: number) {
   if (!compact) return;
   if (!formCount) {
     warnOnce(
-      `voice mode can't place its button: ${compact} compact thread composer(s) but no ${COMPACT_FORM_SELECTOR}. ` +
-        "bb's compact composer has no plugin action slot, so voice mode hosts its own. If you switched composer " +
+      `Thread Voice can't place its button: ${compact} compact thread composer(s) but no ${COMPACT_FORM_SELECTOR}. ` +
+        "bb's compact composer has no plugin action slot, so Thread Voice hosts its own. If you switched composer " +
         "under Settings → Appearance → Composer, this marker may not be there.",
     );
     return;
   }
   if (formCount !== compact || compact > 1) {
     warnOnce(
-      `voice mode is standing down: ${compact} compact thread composer(s) vs ${formCount} compact form(s); it hosts only one of each.`,
+      `Thread Voice is standing down: ${compact} compact thread composer(s) vs ${formCount} compact form(s); it hosts only one of each.`,
       { composers: compact, forms: formCount },
     );
   }

@@ -4,7 +4,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { VoiceModeModelSettings } from "../settings";
+import { ThreadVoiceModelSettings } from "../settings";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -56,24 +56,24 @@ let root: Root;
 let container: HTMLElement;
 const render = () =>
   act(async () => {
-    root.render(<VoiceModeModelSettings />);
+    root.render(<ThreadVoiceModelSettings />);
   });
 const signal = (channel: string) => act(async () => host.channels.get(channel)!());
 /** What the backend sends when the connection mode or the API key changes. */
-const connectionChanged = () => signal("voice-mode:connection-settings");
+const connectionChanged = () => signal("thread-voice:connection-settings");
 const realtimeOptions = () =>
-  Array.from(container.querySelectorAll<HTMLOptionElement>("#vm-realtime-model option")).map((option) => option.value);
+  Array.from(container.querySelectorAll<HTMLOptionElement>("#tv-realtime-model option")).map((option) => option.value);
 const selects = () => Array.from(container.querySelectorAll("select"));
 /** The page's own errors; each picker can also complain, below its select, about a model it cannot list. */
-const errors = () => Array.from(container.querySelectorAll(".vm-settings-message--error")).map((el) => el.textContent);
-const refreshButton = () => container.querySelector<HTMLButtonElement>(".vm-settings-toolbar button")!;
-const caption = () => container.querySelector(".vm-settings-toolbar__caption")!.textContent;
+const errors = () => Array.from(container.querySelectorAll(".tv-settings-message--error")).map((el) => el.textContent);
+const refreshButton = () => container.querySelector<HTMLButtonElement>(".tv-settings-toolbar button")!;
+const caption = () => container.querySelector(".tv-settings-toolbar__caption")!.textContent;
 const advanced = () =>
-  Array.from(container.querySelectorAll<HTMLButtonElement>(".vm-settings-disclosure")).find((button) =>
+  Array.from(container.querySelectorAll<HTMLButtonElement>(".tv-settings-disclosure")).find((button) =>
     button.textContent!.includes("Advanced model overrides"),
   )!;
 const advancedOpen = () => advanced().getAttribute("aria-expanded") === "true";
-const notes = () => Array.from(container.querySelectorAll(".vm-settings-note")).map((el) => el.textContent);
+const notes = () => Array.from(container.querySelectorAll(".tv-settings-note")).map((el) => el.textContent);
 const clickRefresh = () => act(async () => refreshButton().click());
 
 beforeEach(() => {
@@ -97,7 +97,7 @@ describe("model lists follow the connection settings", () => {
     await render();
     await answerSelection(0);
     await answerLoad(0, "gpt-realtime");
-    const select = container.querySelector<HTMLSelectElement>("#vm-realtime-model")!;
+    const select = container.querySelector<HTMLSelectElement>("#tv-realtime-model")!;
     expect(select.selectedOptions[0]?.textContent).toBe("Connection default");
     expect(container.textContent).toContain("Overrides the connection plugin default when supported.");
   });
@@ -107,8 +107,8 @@ describe("model lists follow the connection settings", () => {
     await answerSelection(0);
     await answerLoad(0, "gpt-realtime");
     expect(advancedOpen()).toBe(false);
-    expect(container.querySelector("#vm-delegation-model")).toBeNull();
-    expect(container.querySelector("#vm-transcribe-model")).toBeNull();
+    expect(container.querySelector("#tv-delegation-model")).toBeNull();
+    expect(container.querySelector("#tv-transcribe-model")).toBeNull();
   });
   it("loads once on mount, and not again when the page re-renders", async () => {
     await render();
@@ -136,7 +136,7 @@ describe("model lists follow the connection settings", () => {
 
   it("does not listen for changes to the settings that leave the lists alone", async () => {
     await render();
-    expect([...host.channels.keys()].sort()).toEqual(["voice-mode:connection-settings", "voice-mode:model-settings"]);
+    expect([...host.channels.keys()].sort()).toEqual(["thread-voice:connection-settings", "thread-voice:model-settings"]);
   });
 
   it("replaces a stale error and an empty list once the connection is fixed", async () => {
@@ -247,7 +247,7 @@ describe("a failed read of the saved choices", () => {
     await answerLoad(1, "gpt-realtime");
     expect(errors()).toEqual([]);
     expect(selects().every((select) => !select.disabled)).toBe(true);
-    expect(container.querySelector<HTMLSelectElement>("#vm-realtime-model")!.value).toBe("gpt-realtime");
+    expect(container.querySelector<HTMLSelectElement>("#tv-realtime-model")!.value).toBe("gpt-realtime");
   });
 
   it("is retried when the connection changes, too", async () => {
@@ -268,7 +268,7 @@ describe("a failed read of the saved choices", () => {
 
   it("does not overwrite a newer read with an older one that fails late", async () => {
     await render();
-    await signal("voice-mode:model-settings");
+    await signal("thread-voice:model-settings");
     expect(callsTo("modelSettings.get")).toHaveLength(2);
     await answerSelection(1, { ...SELECTION, realtimeModel: "gpt-realtime-mini" });
     await failSelection(0, "timed out");
@@ -283,7 +283,7 @@ describe("saving a choice", () => {
     await render();
     await answerSelection(0);
     await answerLoad(0, "gpt-realtime");
-    const select = container.querySelector<HTMLSelectElement>("#vm-realtime-model")!;
+    const select = container.querySelector<HTMLSelectElement>("#tv-realtime-model")!;
     await act(async () => {
       select.value = "gpt-realtime";
       select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -322,20 +322,20 @@ describe("advanced model overrides", () => {
 
   it("keeps the realtime picker up front and the overrides closed on their defaults", async () => {
     await loadWith(SELECTION);
-    expect(container.querySelector("#vm-realtime-model")).not.toBeNull();
+    expect(container.querySelector("#tv-realtime-model")).not.toBeNull();
     expect(advancedOpen()).toBe(false);
     expect(advanced().textContent).toContain("Using defaults");
-    expect(container.querySelector("#vm-transcribe-model")).toBeNull();
-    expect(container.querySelector("#vm-delegation-model")).toBeNull();
+    expect(container.querySelector("#tv-transcribe-model")).toBeNull();
+    expect(container.querySelector("#tv-delegation-model")).toBeNull();
   });
 
   it("opens on a click, and closes again", async () => {
     await loadWith(SELECTION);
     await act(async () => advanced().click());
     expect(advancedOpen()).toBe(true);
-    expect(container.querySelector("#vm-transcribe-model")).not.toBeNull();
-    expect(container.querySelector("#vm-delegation-model")).not.toBeNull();
-    expect(advanced().getAttribute("aria-controls")).toBe(container.querySelector(".vm-settings-group")!.id);
+    expect(container.querySelector("#tv-transcribe-model")).not.toBeNull();
+    expect(container.querySelector("#tv-delegation-model")).not.toBeNull();
+    expect(advanced().getAttribute("aria-controls")).toBe(container.querySelector(".tv-settings-group")!.id);
     await act(async () => advanced().click());
     expect(advancedOpen()).toBe(false);
   });
@@ -356,7 +356,7 @@ describe("advanced model overrides", () => {
     // The stock transcriber, which the connection does not offer.
     await loadWith(SELECTION, ["gpt-transcribe"]);
     expect(advancedOpen()).toBe(true);
-    expect(container.querySelector(".vm-settings-note--error")!.textContent).toMatch(/not in the live catalog/);
+    expect(container.querySelector(".tv-settings-note--error")!.textContent).toMatch(/not in the live catalog/);
   });
 
   it("stays closed while the lists are still loading", async () => {
@@ -370,13 +370,13 @@ describe("advanced model overrides", () => {
     await act(async () => advanced().click());
     expect(notes()).toEqual(["Ignored by GPT-Live models."]);
 
-    await choose("vm-realtime-model", "gpt-realtime-2");
+    await choose("tv-realtime-model", "gpt-realtime-2");
     await act(async () =>
       callsTo("modelSettings.set")[0]!.resolve({ ...SELECTION, realtimeModel: "gpt-realtime-2" }),
     );
     expect(notes()).toEqual(["Only used by GPT-Live models."]);
 
-    await choose("vm-realtime-model", "");
+    await choose("tv-realtime-model", "");
     await act(async () => callsTo("modelSettings.set")[1]!.resolve(SELECTION));
     expect(notes()).toEqual([]);
   });
@@ -384,7 +384,7 @@ describe("advanced model overrides", () => {
   it("saves an override picked inside", async () => {
     await loadWith(SELECTION);
     await act(async () => advanced().click());
-    await choose("vm-delegation-model", "gpt-5-mini");
+    await choose("tv-delegation-model", "gpt-5-mini");
     expect(callsTo("modelSettings.set").map((call) => call.input)).toEqual([{ delegationModel: "gpt-5-mini" }]);
   });
 });
@@ -400,7 +400,7 @@ it("isolates the Gemini picker and drops stale OpenAI overrides on a provider ch
       ? [{ id, name: id, vendor: "google", api: "gemini-live" }] : [] });
   });
   expect(container.textContent).not.toMatch(/gpt-|Advanced model overrides/);
-  const picker = container.querySelector<HTMLSelectElement>("#vm-gemini-model")!;
+  const picker = container.querySelector<HTMLSelectElement>("#tv-gemini-model")!;
   await act(async () => {
     picker.value = id;
     picker.dispatchEvent(new Event("change", { bubbles: true }));
@@ -416,7 +416,7 @@ it("never re-adds incompatible Gemini models from a stale catalog or selection",
     for (const call of load(0)) call.resolve({ family: "gemini", models: call.input.scope === "realtime"
       ? ids.map((id) => ({ id, name: id, vendor: "google", api: "gemini-live" })) : [] });
   });
-  const picker = container.querySelector<HTMLSelectElement>("#vm-gemini-model")!;
+  const picker = container.querySelector<HTMLSelectElement>("#tv-gemini-model")!;
   expect(Array.from(picker.options, (option) => option.value)).toEqual(["", "gemini-4-live"]);
   expect(picker.value).toBe("");
   expect(callsTo("modelSettings.set")).toHaveLength(0);

@@ -195,7 +195,7 @@ it("shows an error when the websocket closes cleanly before READY", async () => 
   await close(1000, "");
   expect(session.getState()).toMatchObject({
     phase: "error",
-    caption: "Could not reach the Voice Mode backend",
+    caption: "Could not reach the Thread Voice backend",
   });
 });
 
@@ -204,7 +204,7 @@ it("includes the close reason when the websocket closes before READY", async () 
   await close(1008, "Forbidden");
   expect(session.getState()).toMatchObject({
     phase: "error",
-    caption: "Could not reach the Voice Mode backend (code 1008: Forbidden)",
+    caption: "Could not reach the Thread Voice backend (code 1008: Forbidden)",
   });
 });
 
@@ -213,7 +213,7 @@ it("includes a non-1000 close code when the websocket closes before READY withou
   await close(1011, "");
   expect(session.getState()).toMatchObject({
     phase: "error",
-    caption: "Could not reach the Voice Mode backend (code 1011)",
+    caption: "Could not reach the Thread Voice backend (code 1011)",
   });
 });
 
@@ -248,7 +248,7 @@ it("reports the close code when ws.onclose follows ws.onerror immediately", asyn
   await flush();
   expect(session.getState()).toMatchObject({
     phase: "error",
-    caption: "Could not reach the Voice Mode backend (code 1006)",
+    caption: "Could not reach the Thread Voice backend (code 1006)",
   });
 });
 

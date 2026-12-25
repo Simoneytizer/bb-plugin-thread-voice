@@ -38,7 +38,7 @@ function wideComposer(mic: string, formAttrs = "") {
   document.body.innerHTML = `
     <form data-promptbox ${formAttrs}>
       <span><button type="button" ${mic}></button></span>
-      <span class="voice-mode-host"><button type="button" aria-label="Start new voice chat"></button></span>
+      <span class="thread-voice-host"><button type="button" aria-label="Start new voice chat"></button></span>
       <div data-promptbox-submit-group>
         <div data-promptbox-send-menu><button type="submit" data-promptbox-submit-action aria-label="Send"></button></div>
       </div>
@@ -78,13 +78,13 @@ describe("bb's mic button", () => {
     expect(form.querySelector(MIC_BUTTON_SELECTOR)!.parentElement!.tagName).toBe("SPAN");
   });
 
-  it("never matches Voice Mode's own buttons or bb's send and stop", () => {
+  it("never matches Thread Voice's own buttons or bb's send and stop", () => {
     document.body.innerHTML = [
       "Start new voice chat",
       "Mute microphone",
       "Unmute microphone",
-      "End voice mode",
-      "Dismiss voice mode error",
+      "End voice chat",
+      "Dismiss voice chat error",
       "Back to the voice chat's thread",
       "Send",
       "Stop run",
@@ -97,17 +97,17 @@ describe("bb's mic button", () => {
   it.each(states)("is hidden while a voice chat is live, when %s", (_state, mic) => {
     const idle = wideComposer(mic);
     expect(hidden(idle.mic)).toBe(false);
-    const live = wideComposer(mic, "data-voice-mode-live");
+    const live = wideComposer(mic, "data-thread-voice-live");
     expect(hidden(live.mic)).toBe(true);
   });
 
   it.each(states)("keeps its submit group on a touch device while the waveform stands in for send, when %s", (_state, mic) => {
-    const { group } = touchComposer(mic, "data-voice-mode-send");
+    const { group } = touchComposer(mic, "data-thread-voice-send");
     expect(hidden(group)).toBe(false);
   });
 
   it("goes with its submit group on a touch device once the voice chat is live", () => {
-    const { group } = touchComposer(MIC_STATES["microphone warning"], "data-voice-mode-send data-voice-mode-live");
+    const { group } = touchComposer(MIC_STATES["microphone warning"], "data-thread-voice-send data-thread-voice-live");
     expect(hidden(group)).toBe(true);
   });
 });
@@ -115,11 +115,11 @@ describe("bb's mic button", () => {
 describe("bb's send button", () => {
   it("is hidden while the waveform stands in for it, and only then", () => {
     expect(hidden(wideComposer(MIC_STATES.ready).group)).toBe(false);
-    expect(hidden(wideComposer(MIC_STATES.ready, "data-voice-mode-send").group)).toBe(true);
+    expect(hidden(wideComposer(MIC_STATES.ready, "data-thread-voice-send").group)).toBe(true);
   });
 
   it("stays while it is busy sending or uploading, so its spinner is not swapped for the waveform", () => {
-    const { group } = wideComposer(MIC_STATES.ready, "data-voice-mode-send");
+    const { group } = wideComposer(MIC_STATES.ready, "data-thread-voice-send");
     const send = group.querySelector("[data-promptbox-submit-action]")!;
     send.setAttribute("aria-busy", "true");
     expect(hidden(group)).toBe(false);

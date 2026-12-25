@@ -1,35 +1,38 @@
 {
-  "name": "bb-plugin-voice-mode",
-  "version": "0.4.1",
+  "name": "bb-plugin-thread-voice",
+  "version": "0.1.0",
   "type": "module",
   "private": true,
-  "description": "Talk to a bb thread hands-free: full-duplex, interruptible realtime voice that hands work to the thread's agent.",
+  "description": "Talk to a voice that has read your thread: ask what was decided, hand the agent new work, and hear the result when it's done.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/steveafrost/bb-plugin-voice-mode.git"
+    "url": "https://github.com/Simoneytizer/bb-plugin-thread-voice.git"
   },
   "license": "MIT",
   "engines": {
-    "bb": ">=0.49",
-    "bbPluginSdk": ">=0.6.132"
+    "bb": ">=0.52",
+    "bbPluginSdk": ">=0.6.255"
   },
   "bb": {
-    "name": "Voice Mode",
-    "description": "Start a hands-free voice chat from an empty composer. The voice model hands work to the thread's agent and tells you when it's done; talk over it any time to interrupt.",
+    "name": "Thread Voice",
+    "description": "Talk to a voice that has read your thread: ask what was decided, hand the agent new work, and hear the result when it's done.",
     "branding": {
       "icon": "./assets/icon.svg"
     },
     "server": "./server.ts",
     "app": "./app.tsx",
     "skills": [
-      "./skills/voice-mode"
+      "./skills/thread-voice"
     ]
+  },
+  "bbMarketplace": {
+    "category": "agents-and-providers"
   },
   "dependencies": {
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.157",
+    "@get-bb/plugin-sdk": "0.6.255",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
@@ -38,13 +41,20 @@
     "cron-parser": "^5.10.2",
     "hono": "^4.13.16",
     "jsdom": "^31.1.0",
-    "typescript": "^5.7.0",
-    "vitest": "^4.1.11",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.11"
   },
   "keywords": [
-    "bb-plugin"
+    "bb-plugin",
+    "voice",
+    "voice-chat",
+    "speech",
+    "realtime",
+    "hands-free",
+    "openai",
+    "gemini"
   ],
   "scripts": {
     "build": "bb plugin build",

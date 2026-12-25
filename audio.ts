@@ -1,4 +1,4 @@
-// Audio plumbing for Voice Mode: PCM16 <-> base64, jitter-buffered playback
+// Audio plumbing for Thread Voice: PCM16 <-> base64, jitter-buffered playback
 // with instant interrupt, and mic capture at the session's input rate.
 //
 // Both directions run on the audio thread (AudioWorklet) so a busy page does

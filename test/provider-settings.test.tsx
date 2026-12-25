@@ -9,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import plugin from "../server";
-import { VoiceBehaviorSettings, VoiceConnectionSettings, VoiceModeModelSettings } from "../settings";
+import { VoiceBehaviorSettings, VoiceConnectionSettings, ThreadVoiceModelSettings } from "../settings";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,7 +50,7 @@ let root: Root;
 let container: HTMLElement;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "vm-repro-"));
+  dir = mkdtempSync(join(tmpdir(), "tv-repro-"));
   bridge.channels.clear();
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -93,7 +93,7 @@ async function mountAllSettings(host: ReturnType<typeof createFakePluginHost>) {
           <VoiceBehaviorSettings />
         </section>
         <section data-section="models">
-          <VoiceModeModelSettings />
+          <ThreadVoiceModelSettings />
         </section>
       </div>,
     );
@@ -133,8 +133,8 @@ describe("Provider settings integration", () => {
     expect(connText).toContain("Plugin detected: realtime-gateway");
     expect(fetch).not.toHaveBeenCalled();
     expect(modelsEl.textContent).toContain("no model list");
-    expect(modelsEl.querySelector("#vm-gemini-model")).toBeNull();
-    expect(modelsEl.querySelector("#vm-realtime-model")).toBeNull();
+    expect(modelsEl.querySelector("#tv-gemini-model")).toBeNull();
+    expect(modelsEl.querySelector("#tv-realtime-model")).toBeNull();
   });
 
   it("shows only the primary family when its catalog fails", async () => {
@@ -157,10 +157,10 @@ describe("Provider settings integration", () => {
     expect(fetch).toHaveBeenCalled();
     for (const [url] of vi.mocked(fetch).mock.calls) expect(url).toBe("https://api.openai.com/v1/models");
     expect(connText).toContain("OpenAI API key configured");
-    expect(behaviorEl.querySelector("#vm-voice")).not.toBeNull();
-    expect(behaviorEl.querySelector("#vm-gemini-voice")).toBeNull();
-    expect(modelsEl.querySelector("#vm-gemini-model")).toBeNull();
-    expect(modelsEl.querySelector("#vm-realtime-model")).not.toBeNull();
+    expect(behaviorEl.querySelector("#tv-voice")).not.toBeNull();
+    expect(behaviorEl.querySelector("#tv-gemini-voice")).toBeNull();
+    expect(modelsEl.querySelector("#tv-gemini-model")).toBeNull();
+    expect(modelsEl.querySelector("#tv-realtime-model")).not.toBeNull();
   });
 
   it("updates both sections after learning the connector family", async () => {
@@ -197,10 +197,10 @@ describe("Provider settings integration", () => {
 
     const behaviorEl = container.querySelector('[data-section="behavior"]')!;
     const modelsEl = container.querySelector('[data-section="models"]')!;
-    expect(modelsEl.querySelector("#vm-gemini-model")).not.toBeNull();
-    expect(modelsEl.querySelector("#vm-realtime-model")).toBeNull();
-    expect(behaviorEl.querySelector("#vm-gemini-voice")).not.toBeNull();
-    expect(behaviorEl.querySelector("#vm-voice")).toBeNull();
+    expect(modelsEl.querySelector("#tv-gemini-model")).not.toBeNull();
+    expect(modelsEl.querySelector("#tv-realtime-model")).toBeNull();
+    expect(behaviorEl.querySelector("#tv-gemini-voice")).not.toBeNull();
+    expect(behaviorEl.querySelector("#tv-voice")).toBeNull();
   });
 
   it("honors a Gemini override and keeps both model lists", async () => {
@@ -287,8 +287,8 @@ describe("Provider settings integration", () => {
     const harness = await mountAllSettings(host);
 
     const modelsEl = container.querySelector('[data-section="models"]')!;
-    expect(modelsEl.querySelector("#vm-gemini-model")).not.toBeNull();
-    expect(modelsEl.querySelector("#vm-realtime-model")).not.toBeNull();
+    expect(modelsEl.querySelector("#tv-gemini-model")).not.toBeNull();
+    expect(modelsEl.querySelector("#tv-realtime-model")).not.toBeNull();
 
     await act(async () => {
       await harness.callRpc("modelSettings.set", { realtimeModel: "gpt-realtime-mini" });
@@ -308,12 +308,12 @@ describe("Provider settings integration", () => {
     await vi.waitFor(() => expect(requestedModels.slice(2)).toEqual([undefined, "gpt-realtime-mini"]));
     await next.close();
 
-    const refreshBtn = modelsEl.querySelector<HTMLButtonElement>(".vm-settings-toolbar button")!;
+    const refreshBtn = modelsEl.querySelector<HTMLButtonElement>(".tv-settings-toolbar button")!;
     await act(async () => {
       refreshBtn.click();
       await flush();
     });
-    expect(modelsEl.querySelector("#vm-gemini-model")).not.toBeNull();
+    expect(modelsEl.querySelector("#tv-gemini-model")).not.toBeNull();
 
     const freshSnap = (await harness.callRpc("settings.get", null)) as { family?: string };
     expect(freshSnap.family).toBeUndefined();

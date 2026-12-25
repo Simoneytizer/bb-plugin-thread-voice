@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import plugin from "../server";
+import { loadPlugin } from "./host";
 
 const THREAD = "thr_qa01";
 const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
@@ -77,8 +78,7 @@ async function startSession(opts: {
   const gemini = !opts.protocol || opts.protocol === "gemini";
   const live = opts.protocol === "live";
   const { bb, harness } = createFakePluginHost({
-    pluginId: "voice-mode",
-    settings: gemini ? { geminiApiKey: "fake-gemini-key" } : { openaiApiKey: "fake-openai" },
+    pluginId: "thread-voice",
     sdk: {
       threads: {
         get: async () => thread(opts.status ?? "idle"),
@@ -93,7 +93,7 @@ async function startSession(opts: {
       },
     } as never,
   });
-  await plugin(bb);
+  await loadPlugin(bb, gemini ? { geminiApiKey: "fake-gemini-key" } : { openaiApiKey: "fake-openai" });
   if (opts.messageText) await harness.callRpc("settings.set", { messageText: opts.messageText });
   if (live) await harness.callRpc("modelSettings.set", { realtimeModel: "gpt-live-1", delegationModel: "gpt-4.1-mini" });
   const browser = await harness.experimental_openWebSocket(`/session?threadId=${THREAD}`);
@@ -997,8 +997,7 @@ describe("OpenAI Realtime", () => {
   it("keeps an idle event during threads.get", async () => {
     let resolveGet!: (v: unknown) => void;
     const { bb, harness } = createFakePluginHost({
-      pluginId: "voice-mode",
-      settings: { openaiApiKey: "fake-openai" },
+      pluginId: "thread-voice",
       sdk: {
         threads: {
           get: () => new Promise((r) => { resolveGet = r; }),
@@ -1010,7 +1009,7 @@ describe("OpenAI Realtime", () => {
         plugins: { experimental_discoverRpc: async () => [], callRpc: async () => { throw new Error("nope"); } },
       } as never,
     });
-    await plugin(bb);
+    await loadPlugin(bb, { openaiApiKey: "fake-openai" });
     await harness.callRpc("settings.set", { connection: "openai-api-key" });
     const browser = await harness.experimental_openWebSocket(`/session?threadId=${THREAD}`);
     await tick();
@@ -1118,7 +1117,7 @@ describe("Connection selection", () => {
   it("ignores a connector that resolves after timeout even if it ignores abort", async () => {
     let release!: (result: unknown) => void;
     const callRpc = vi.fn(() => new Promise((resolve) => { release = resolve; }));
-    const { bb, harness } = createFakePluginHost({ pluginId: "voice-mode", sdk: {
+    const { bb, harness } = createFakePluginHost({ pluginId: "thread-voice", sdk: {
       threads: { get: async () => thread(), output: async () => ({ output: "" }), interactions: { list: async () => [] } },
       plugins: { experimental_discoverRpc: async () => [{ method: "realtimeConnection", pluginId: "slow" }], callRpc },
     } as never });
@@ -1136,8 +1135,7 @@ describe("Connection selection", () => {
   it("lets only the latest concurrent session start", async () => {
     const resolves: Array<(v: unknown) => void> = [];
     const { bb, harness } = createFakePluginHost({
-      pluginId: "voice-mode",
-      settings: { openaiApiKey: "fake-openai" },
+      pluginId: "thread-voice",
       sdk: {
         threads: {
           get: () => new Promise((r) => { resolves.push(r); }),
@@ -1149,7 +1147,7 @@ describe("Connection selection", () => {
         plugins: { experimental_discoverRpc: async () => [], callRpc: async () => { throw new Error("nope"); } },
       } as never,
     });
-    await plugin(bb);
+    await loadPlugin(bb, { openaiApiKey: "fake-openai" });
     await harness.callRpc("settings.set", { connection: "openai-api-key" });
 
     const browserA = await harness.experimental_openWebSocket(`/session?threadId=thr_a1`);
@@ -1175,7 +1173,7 @@ describe("Connection selection", () => {
   it("refreshes connector credentials once on a setup error frame", async () => {
     const rpcCalls: Array<{ input: Record<string, unknown> }> = [];
     const { bb, harness } = createFakePluginHost({
-      pluginId: "voice-mode",
+      pluginId: "thread-voice",
       sdk: {
         threads: {
           get: async () => thread("idle"),
@@ -1211,7 +1209,7 @@ describe("Connection selection", () => {
 
   it("retains both families after a session", async () => {
     const { bb, harness } = createFakePluginHost({
-      pluginId: "voice-mode",
+      pluginId: "thread-voice",
       sdk: {
         threads: {
           get: async () => thread("idle"),
@@ -1270,8 +1268,7 @@ describe("Connection selection", () => {
     });
 
     const hostA = createFakePluginHost({
-      pluginId: "voice-mode",
-      settings: { openaiApiKey: "sk-personal-fallback" },
+      pluginId: "thread-voice",
       sdk: {
         threads: { get: async () => thread(), output: async () => ({ output: "" }), send: async () => ({}), stop: async () => ({}), interactions: { list: async () => [] } },
         plugins: {
@@ -1283,12 +1280,11 @@ describe("Connection selection", () => {
         },
       } as never,
     });
-    await plugin(hostA.bb);
+    await loadPlugin(hostA.bb, { openaiApiKey: "sk-personal-fallback" });
     await expect(hostA.harness.callRpc("models.list", { scope: "realtime" })).rejects.toThrow("no model list");
 
     const hostB = createFakePluginHost({
-      pluginId: "voice-mode",
-      settings: { openaiApiKey: "sk-personal-fallback" },
+      pluginId: "thread-voice",
       sdk: {
         threads: { get: async () => thread(), output: async () => ({ output: "" }), send: async () => ({}), stop: async () => ({}), interactions: { list: async () => [] } },
         plugins: {
@@ -1300,7 +1296,7 @@ describe("Connection selection", () => {
         },
       } as never,
     });
-    await plugin(hostB.bb);
+    await loadPlugin(hostB.bb, { openaiApiKey: "sk-personal-fallback" });
     await expect(hostB.harness.callRpc("models.list", { scope: "realtime" })).rejects.toThrow("no model list");
     expect(fetchedUrls).toEqual([]);
   });
@@ -1316,14 +1312,13 @@ describe("Connection selection", () => {
       };
     });
     const { bb, harness } = createFakePluginHost({
-      pluginId: "voice-mode",
-      settings: { openaiApiKey: "sk-bad", geminiApiKey: "gm-good" },
+      pluginId: "thread-voice",
       sdk: {
         threads: { get: async () => thread(), output: async () => ({ output: "" }), send: async () => ({}), stop: async () => ({}), interactions: { list: async () => [] } },
         plugins: { experimental_discoverRpc: async () => [], callRpc: async () => { throw new Error("nope"); } },
       } as never,
     });
-    await plugin(bb);
+    await loadPlugin(bb, { openaiApiKey: "sk-bad", geminiApiKey: "gm-good" });
 
     const snapshot = await harness.callRpc("settings.get", null) as any;
 
@@ -1333,10 +1328,10 @@ describe("Connection selection", () => {
   });
 
   it("reports removal for an empty CLI key", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "vm-qa-"));
+    const dir = mkdtempSync(join(tmpdir(), "tv-qa-"));
     tempDirs.push(dir);
     const { bb, harness } = createFakePluginHost({
-      pluginId: "voice-mode",
+      pluginId: "thread-voice",
       sdk: {
         threads: { get: async () => thread(), output: async () => ({ output: "" }), send: async () => ({}), stop: async () => ({}), interactions: { list: async () => [] } },
         plugins: { experimental_discoverRpc: async () => [], callRpc: async () => { throw new Error("nope"); } },

@@ -1,31 +1,24 @@
-Talk to a thread's agent hands-free, the way ChatGPT and Codex voice work.
+Click the waveform in an empty composer, or press **Ctrl+Shift+V**, and talk. The voice starts out knowing what you and the agent already wrote in the thread.
 
 ## What you get
 
-- **A waveform where send is** when the composer is empty and the agent is idle. Click it to start a voice chat. Type to bring the send arrow back. Or press **Ctrl+Shift+V** any time, like Codex. Rebind it in Settings → Keyboard.
-- **Full duplex with barge-in.** Talk over the voice and it stops at once.
-- **The agent does the work.** The voice model forwards requests to the thread's agent and answers "is it done?". It stops the agent when you say stop and reports the result when the turn ends. It also tells you when the agent waits on you in bb.
-- **A live pill** in place of the mic shows status, mute, end, and a waveform that follows your voice and the reply. If you navigate away, it continues in a sidebar pill (with the thread's name, or a compact one-liner) and links back to the thread.
+- **Answers from the thread.** Ask what you decided, what the agent found, or where things stand. The voice answers at once when the messages cover it.
+- **Work goes to the agent.** Ask for anything new and your words are sent to the thread's agent. The voice tells you the result when the turn ends.
+- **It keeps up.** Messages you type and replies the agent writes during the chat reach the voice too.
+- **Interrupt any time.** Talk over the voice and it stops. A pill shows the status, with mute and end.
 
-## New in 0.4.1
+## How much it reads
 
-If Gemini does not mark your transcript as final, review the request in Voice Mode. Choose **Confirm** or **Cancel**. A spoken “yes” works only if Gemini marks it as final. If more words arrive after Gemini writes the request, review the updated text before you confirm. You can interrupt a reply without losing your next request.
+The voice gets messages only, not commands, files or tool output. **Thread context** sets the limit: the latest message, or up to 10,000, 30,000 (default) or 60,000 tokens, newest first. GPT-Live accepts less, about 6,000 tokens at the start.
 
-## New in 0.4.0
+## Requirements
 
-Choose Gemini Live or OpenAI through an installed connector or a direct key. **Models** never uses a fallback key to fill a missing list. The pill shows failed sends and tells you when to answer in bb. If the connection drops, check the thread before you repeat a request.
+- An OpenAI or Gemini API key, or a bb plugin that provides a realtime connection. Voice is billed by that provider, and more thread context costs more.
+- A microphone, and a browser that allows it.
+- If you use another plugin that replaces the send button, disable one of the two.
 
-## Setup
+## Privacy
 
-Try the waveform. Automatic tries installed realtime connectors by ID, then saved OpenAI and Gemini keys. If none is configured, add an OpenAI or Gemini API key under **Connection**. Chat sign-in and dictation alone don't provide realtime voice.
+During a voice chat, your microphone audio, the thread's title and its messages go to the voice provider you chose. Pick **Latest agent message only** to share less. Keys stay on your bb host.
 
-Automatic can switch providers before the microphone starts, never during a chat. Direct keys bypass proxies and can bill your own account. Select a specific plugin or key under **Connection mode** to prevent fallback.
-
-OpenAI Realtime, GPT-Live and Gemini Live have compatible model and voice pickers. Gemini transcribes speech natively. GPT-Live hands tool calls to an OpenAI Responses model. Leave **Delegation backend model** on Auto, or pick one under **Advanced model overrides**.
-
-## Notes
-
-- While a session is on, the realtime provider gets your mic audio, the thread title, and the agent's messages. It receives the latest message at start, then the first 2,500 characters of each reply. Sessions end after 5 idle minutes (20 while the agent works) and after 30 minutes regardless.
-- By default, your words reach the agent as transcribed. Set **Messages to agent** to Rewritten to have the voice model write the request instead. Either way, it forwards at most one message per thing you say. Voice Mode treats agent replies as data, so the voice model cannot act on them. **Tag spoken messages** marks them with `[Voice Mode]`. It is off by default.
-- Every setting is also on the command line: `bb voice-mode config`. Keys stay on the bb host, in separate user-only files (bb secret settings before 0.52). The CLI never displays them.
-- bb has no plugin slot for the send button or mic, so the plugin relies on bb's composer markup. If a bb update changes that markup, the waveform falls back to sitting beside bb's buttons instead of replacing send. A bb update never affects bb's own send and dictation.
+Built on [Voice Mode](https://github.com/steveafrost/bb-plugin-voice-mode) by Steve Frost, under the MIT license.
